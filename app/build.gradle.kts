@@ -48,8 +48,8 @@ android {
         applicationId = "computer.helium.mobile"
         minSdk = 28
         targetSdk = 37
-        versionCode = 12
-        versionName = "0.5.2"
+        versionCode = 13
+        versionName = "0.6.0"
     }
     splits {
         abi {
@@ -105,6 +105,6 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.11.01"))
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-extended:1.7.8")
     implementation("org.mozilla.geckoview:geckoview:160.0.20261116130455")
+    testImplementation("junit:junit:4.13.2")
 }

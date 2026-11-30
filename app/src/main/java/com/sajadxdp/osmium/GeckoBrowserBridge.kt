@@ -1,70 +1,211 @@
 package com.sajadxdp.osmium
 
+import android.content.Context
+import android.content.ContentValues
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.webkit.MimeTypeMap
+import android.webkit.URLUtil
+import java.io.File
+import java.io.InputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import android.widget.Toast
+import org.mozilla.geckoview.AllowOrDeny
 import org.mozilla.geckoview.GeckoResult
+import org.mozilla.geckoview.GeckoRuntimeSettings
 import org.mozilla.geckoview.GeckoSession
+import org.mozilla.geckoview.GeckoSessionSettings
 import org.mozilla.geckoview.GeckoView
 import org.mozilla.geckoview.StorageController
+import org.mozilla.geckoview.WebRequestError
+import org.mozilla.geckoview.WebResponse
 
 /** Narrow JNI boundary for GeckoView's Java-only Android View and session API. */
 internal class GeckoBrowserBridge(private val activity: MainActivity) {
     private val runtime get() = (activity.application as OsmiumApplication).runtime
     private val sessions = LinkedHashMap<String, GeckoSession>()
     private val views = LinkedHashMap<String, GeckoView>()
+    private var trackingProtection = activity.currentTrackingProtection()
+    private val desktopModes = mutableMapOf<String, Boolean>()
+    private val tabUrls = mutableMapOf<String, String>()
+    private val finderQueries = mutableMapOf<String, String>()
     private var activeId: String? = null
+
 
     fun view(tabId: String): GeckoView {
         views[tabId]?.let { return it }
-        val session = GeckoSession()
-        session.open(runtime)
-        attachDelegates(tabId, session)
+        val session = sessions[tabId]?.takeIf { it.isOpen } ?: reopenSession(tabId)
         val view = GeckoView(activity).apply { setSession(session) }
         views[tabId] = view
-        sessions[tabId] = session
-        if (activeId == null || activeId == tabId) activate(tabId)
+        if (activeId == tabId) session.apply { setActive(true); setFocused(true) }
         return view
     }
 
+    private fun createSession(tabId: String): GeckoSession {
+        val session = GeckoSession()
+        session.settings.apply {
+            setUseTrackingProtection(trackingProtection)
+            setSuspendMediaWhenInactive(true)
+            applyDesktopMode(desktopModes[tabId] == true)
+        }
+        sessions[tabId] = session
+        attachDelegates(tabId, session)
+        session.open(runtime)
+        return session
+    }
+
+    private fun reopenSession(tabId: String): GeckoSession {
+        val previous = sessions.remove(tabId)
+        views[tabId]?.releaseSession()
+        previous?.let { session ->
+            session.setFocused(false)
+            session.setActive(false)
+            runCatching { session.close() }
+        }
+        val replacement = createSession(tabId)
+        views[tabId]?.setSession(replacement)
+        if (activeId == tabId) replacement.apply { setActive(true); setFocused(true) }
+        return replacement
+    }
+
+
     fun navigate(tabId: String, url: String) {
-        view(tabId)
-        sessions[tabId]?.loadUri(url)
+        if (url.isBlank()) return
+        tabUrls[tabId] = url
+        val session = sessions[tabId]?.takeIf { it.isOpen } ?: reopenSession(tabId)
+        runCatching { session.loadUri(url) }.onFailure {
+            activity.showToast("Could not open this link")
+        }
     }
 
     fun activate(tabId: String?, url: String? = null) {
-        if (tabId != null && sessions[tabId] == null && !url.isNullOrBlank()) {
-            val previous = activeId
-            if (previous != tabId) previous?.let { sessions[it]?.apply { setFocused(false); setActive(false) } }
-            activeId = tabId
-            navigate(tabId, url)
-            return
-        }
         val previous = activeId
-        if (previous == tabId) {
-            sessions[tabId]?.setFocused(true)
-            return
+        if (previous != tabId) {
+            previous?.let { sessions[it]?.apply { setFocused(false); setActive(false) } }
         }
-        previous?.let { sessions[it]?.apply { setFocused(false); setActive(false) } }
         activeId = tabId
-        tabId?.let { sessions[it]?.apply { setActive(true); setFocused(true) } }
+        if (tabId == null) return
+        val existing = sessions[tabId]
+        val session = existing ?: if (!url.isNullOrBlank()) {
+            view(tabId)
+            sessions[tabId]
+        } else {
+            null
+        }
+        session?.takeIf { it.isOpen }?.apply { setActive(true); setFocused(true) }
+        if (existing == null && !url.isNullOrBlank()) navigate(tabId, url)
     }
 
-    fun goBack(tabId: String) { sessions[tabId]?.goBack() }
-    fun goForward(tabId: String) { sessions[tabId]?.goForward() }
-    fun reload(tabId: String) { sessions[tabId]?.reload() }
-    fun stop(tabId: String) { sessions[tabId]?.stop() }
+    fun goBack(tabId: String) { runCatching { sessions[tabId]?.goBack() } }
+    fun goForward(tabId: String) { runCatching { sessions[tabId]?.goForward() } }
+
+    fun reload(tabId: String) {
+        val url = tabUrls[tabId]?.takeIf { it.isNotBlank() } ?: return
+        val session = sessions[tabId]
+        if (session == null || !session.isOpen) {
+            runCatching { reopenSession(tabId).loadUri(url) }.onFailure {
+                activity.showToast("Could not reload this page")
+            }
+        } else {
+            runCatching { session.reload() }.onFailure {
+                activity.showToast("Could not reload this page")
+            }
+        }
+    }
+
+    fun stop(tabId: String) { runCatching { sessions[tabId]?.stop() } }
 
     fun close(tabId: String) {
-        val session = sessions.remove(tabId) ?: return
         if (activeId == tabId) activeId = null
-        session.setFocused(false)
-        views.remove(tabId)?.let { view ->
-            view.releaseSession()
-            (view.parent as? android.view.ViewGroup)?.removeView(view)
+        desktopModes.remove(tabId)
+        tabUrls.remove(tabId)
+        finderQueries.remove(tabId)
+        val session = sessions.remove(tabId)
+        val view = views.remove(tabId)
+        if (session == null && view == null) return
+        session?.apply { runCatching { setFocused(false); setActive(false) } }
+        view?.let {
+            it.releaseSession()
+            (it.parent as? android.view.ViewGroup)?.removeView(it)
         }
-        session.close()
+        session?.let { runCatching { it.close() } }
     }
 
-    fun pause() { activeId?.let { sessions[it]?.setFocused(false) } }
-    fun resume() { activeId?.let { sessions[it]?.setFocused(true) } }
+    fun pause() { activeId?.let { runCatching { sessions[it]?.apply { setFocused(false); setActive(false) } } } }
+    fun resume() { activeId?.let { runCatching { sessions[it]?.apply { setActive(true); setFocused(true) } } } }
+
+    fun setDesktopModeGecko(tabId: String, enabled: Boolean) {
+        val session = sessions[tabId]
+        val settings = session?.settings
+        val agent = if (enabled) GeckoSessionSettings.USER_AGENT_MODE_DESKTOP
+        else GeckoSessionSettings.USER_AGENT_MODE_MOBILE
+        val viewport = if (enabled) GeckoSessionSettings.VIEWPORT_MODE_DESKTOP
+        else GeckoSessionSettings.VIEWPORT_MODE_MOBILE
+        val changed = desktopModes[tabId] != enabled ||
+            (settings != null && (settings.userAgentMode != agent || settings.viewportMode != viewport))
+        desktopModes[tabId] = enabled
+        if (!changed || session == null) return
+        session.settings.applyDesktopMode(enabled)
+        if (session.isOpen) runCatching { session.reload() }.onFailure {
+            activity.showToast("Could not switch desktop mode")
+        }
+    }
+
+    fun findGecko(tabId: String, query: String) {
+        val session = sessions[tabId] ?: return
+        finderQueries[tabId] = query
+        find(session, tabId, query, GeckoSession.FINDER_FIND_FORWARD)
+    }
+
+    fun findNextGecko(tabId: String, forward: Boolean) {
+        val session = sessions[tabId] ?: return
+        val query = finderQueries[tabId].orEmpty()
+        if (query.isEmpty()) {
+            activity.onPageEvent(tabId, RustBrowserCore.PAGE_FINDER_RESULT, null, 0, false)
+        } else {
+            val flags = if (forward) GeckoSession.FINDER_FIND_FORWARD
+            else GeckoSession.FINDER_FIND_BACKWARDS
+            find(session, tabId, query, flags)
+        }
+    }
+
+    fun clearGeckoFinder(tabId: String) {
+        finderQueries.remove(tabId)
+        runCatching { sessions[tabId]?.finder?.clear() }
+    }
+
+    fun setTrackingProtectionGecko(enabled: Boolean) {
+        trackingProtection = enabled
+        sessions.values.forEach { runCatching { it.settings.setUseTrackingProtection(enabled) } }
+    }
+
+    fun setTextSizeGecko(factor: Float) {
+        if (!factor.isFinite()) return
+        runCatching { runtime.settings.setFontSizeFactor(factor.coerceIn(0.75f, 2f)) }
+    }
+
+    fun setWebThemeGecko(theme: String) {
+        val scheme = when (theme.lowercase()) {
+            "light" -> GeckoRuntimeSettings.COLOR_SCHEME_LIGHT
+            "dark" -> GeckoRuntimeSettings.COLOR_SCHEME_DARK
+            else -> GeckoRuntimeSettings.COLOR_SCHEME_SYSTEM
+        }
+        runCatching { runtime.settings.setPreferredColorScheme(scheme) }
+    }
+
+    fun applyBrowserPreferences(trackingProtection: Boolean?, textSize: Float?, theme: String?) {
+        trackingProtection?.let(::setTrackingProtectionGecko)
+        textSize?.let(::setTextSizeGecko)
+        theme?.let(::setWebThemeGecko)
+    }
+
+    fun exitFullScreen() {
+        activeId?.let { sessions[it]?.exitFullScreen() }
+        activity.updateFullScreen(false)
+    }
 
     fun clearBrowsingData() {
         closeAll()
@@ -75,13 +216,70 @@ internal class GeckoBrowserBridge(private val activity: MainActivity) {
     }
 
     fun closeAll() {
-        sessions.keys.toList().forEach(::close)
+        val ids = sessions.keys + views.keys + desktopModes.keys + tabUrls.keys + finderQueries.keys
+        ids.toList().forEach(::close)
         activeId = null
+    }
+
+    fun dispose() {
+        closeAll()
+    }
+
+    private fun GeckoSessionSettings.applyDesktopMode(enabled: Boolean) {
+        val agent = if (enabled) GeckoSessionSettings.USER_AGENT_MODE_DESKTOP
+        else GeckoSessionSettings.USER_AGENT_MODE_MOBILE
+        val viewport = if (enabled) GeckoSessionSettings.VIEWPORT_MODE_DESKTOP
+        else GeckoSessionSettings.VIEWPORT_MODE_MOBILE
+        setUserAgentMode(agent)
+        setViewportMode(viewport)
+    }
+
+    private fun find(session: GeckoSession, tabId: String, query: String, flags: Int) {
+        if (query.isEmpty()) {
+            session.finder.clear()
+            activity.onPageEvent(tabId, RustBrowserCore.PAGE_FINDER_RESULT, null, 0, false)
+            return
+        }
+        runCatching { session.finder.find(query, flags) }.onSuccess { result ->
+            result.accept(
+                { found ->
+                    if (sessions[tabId] === session) {
+                        activity.onPageEvent(
+                            tabId,
+                            RustBrowserCore.PAGE_FINDER_RESULT,
+                            found?.current?.toString() ?: "-1",
+                            found?.total?.coerceAtLeast(0) ?: 0,
+                            found?.found ?: false,
+                        )
+                    }
+                },
+                {
+                    if (sessions[tabId] === session) {
+                        activity.onPageEvent(tabId, RustBrowserCore.PAGE_FINDER_RESULT, null, 0, false)
+                    }
+                },
+            )
+        }.onFailure {
+            activity.onPageEvent(tabId, RustBrowserCore.PAGE_FINDER_RESULT, null, 0, false)
+        }
+    }
+
+    private fun resetFinder(session: GeckoSession, tabId: String) {
+        finderQueries.remove(tabId)
+        runCatching { session.finder.clear() }
+        activity.onPageEvent(tabId, RustBrowserCore.PAGE_FINDER_RESULT, null, 0, false)
+    }
+
+    private fun rememberUrl(tabId: String, url: String?) {
+        if (url.isNullOrBlank()) return
+        if (url != "about:blank" || tabUrls[tabId].isNullOrBlank()) tabUrls[tabId] = url
     }
 
     private fun attachDelegates(tabId: String, session: GeckoSession) {
         session.setProgressDelegate(object : GeckoSession.ProgressDelegate {
             override fun onPageStart(session: GeckoSession, url: String) {
+                rememberUrl(tabId, url)
+                resetFinder(session, tabId)
                 activity.onPageEvent(tabId, RustBrowserCore.PAGE_START, url, 0, false)
             }
 
@@ -101,8 +299,77 @@ internal class GeckoBrowserBridge(private val activity: MainActivity) {
             override fun onCloseRequest(session: GeckoSession) {
                 activity.onPageEvent(tabId, RustBrowserCore.PAGE_CLOSE, null, 0, false)
             }
+
+            override fun onFirstComposite(session: GeckoSession) {
+                activity.onPageEvent(tabId, RustBrowserCore.PAGE_FIRST_COMPOSITE, null, 0, true)
+            }
+
+            override fun onFirstContentfulPaint(session: GeckoSession) {
+                activity.onPageEvent(tabId, RustBrowserCore.PAGE_FIRST_COMPOSITE, null, 0, true)
+            }
+
+            override fun onFullScreen(session: GeckoSession, fullScreen: Boolean) {
+                activity.updateFullScreen(fullScreen)
+            }
+
+            override fun onCrash(session: GeckoSession) {
+                activity.onPageEvent(
+                    tabId,
+                    RustBrowserCore.PAGE_CRASH,
+                    "This page crashed. Reload to try again.",
+                    0,
+                    false,
+                )
+            }
+
+            override fun onKill(session: GeckoSession) {
+                activity.onPageEvent(
+                    tabId,
+                    RustBrowserCore.PAGE_CRASH,
+                    "Android stopped this page to save memory. Reopen the tab to continue.",
+                    0,
+                    false,
+                )
+            }
+
+            override fun onExternalResponse(session: GeckoSession, response: WebResponse) {
+                download(response)
+            }
         })
         session.setNavigationDelegate(object : GeckoSession.NavigationDelegate {
+            override fun onLoadRequest(
+                session: GeckoSession,
+                request: GeckoSession.NavigationDelegate.LoadRequest,
+            ): GeckoResult<AllowOrDeny> {
+                val uri = runCatching { Uri.parse(request.uri) }.getOrNull()
+                    ?: return GeckoResult.deny()
+                val scheme = uri.scheme?.lowercase().orEmpty()
+                if (scheme == "http" || scheme == "https") {
+                    if (request.target == GeckoSession.NavigationDelegate.TARGET_WINDOW_NEW) {
+                        if (request.hasUserGesture && !uri.host.isNullOrBlank()) {
+                            activity.openLink(uri.toString())
+                        }
+                        return GeckoResult.deny()
+                    }
+                    return GeckoResult.allow()
+                }
+                if (scheme == "about") return GeckoResult.allow()
+                if (scheme.isEmpty() || scheme == "javascript" || scheme == "file") {
+                    return GeckoResult.deny()
+                }
+                if (request.hasUserGesture) activity.openExternal(uri.toString())
+                return GeckoResult.deny()
+            }
+
+            override fun onLoadError(
+                session: GeckoSession,
+                uri: String?,
+                error: WebRequestError,
+            ): GeckoResult<String?> {
+                activity.onPageEvent(tabId, RustBrowserCore.PAGE_ERROR, loadErrorMessage(error.code), 0, false)
+                return GeckoResult.fromValue(null)
+            }
+
             override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) {
                 activity.onPageEvent(tabId, RustBrowserCore.PAGE_CAN_GO_BACK, null, 0, canGoBack)
             }
@@ -117,6 +384,7 @@ internal class GeckoBrowserBridge(private val activity: MainActivity) {
                 perms: List<GeckoSession.PermissionDelegate.ContentPermission>,
                 hasUserGesture: Boolean,
             ) {
+                rememberUrl(tabId, url)
                 activity.onPageEvent(tabId, RustBrowserCore.PAGE_LOCATION, url, 0, false)
             }
         })
@@ -141,4 +409,129 @@ internal class GeckoBrowserBridge(private val activity: MainActivity) {
             ) = callback.reject()
         })
     }
+
+    private fun download(response: WebResponse) {
+        val uri = runCatching { Uri.parse(response.uri) }.getOrNull()
+        if (uri == null || uri.scheme?.lowercase() !in setOf("http", "https") || uri.host.isNullOrBlank()) {
+            runCatching { response.body?.close() }
+            activity.showToast("This download link is not supported")
+            return
+        }
+        if (response.statusCode !in 200..299) {
+            runCatching { response.body?.close() }
+            activity.showToast("Download failed: server returned HTTP ${response.statusCode}")
+            return
+        }
+        val disposition = response.header("Content-Disposition")
+        val mime = response.header("Content-Type")?.substringBefore(';')?.trim()
+            ?.takeIf { it.contains('/') && !it.any(Char::isISOControl) }
+        val guessed = URLUtil.guessFileName(response.uri, disposition, mime)
+        val name = DownloadFiles.sanitizeFilename(guessed)
+        val downloadType = mime ?: MimeTypeMap.getSingleton()
+            .getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
+            ?: "application/octet-stream"
+        val body = response.body ?: run {
+            activity.showToast("Download failed: response body is unavailable")
+            return
+        }
+        val app = activity.application as OsmiumApplication
+        val context = app.applicationContext
+        app.launchDownload {
+            val saved = try {
+                withContext(Dispatchers.IO) { writeDownload(context, body, name, downloadType) }
+            } finally {
+                runCatching { body.close() }
+            }
+            Toast.makeText(context, if (saved) "Downloaded $name" else "Could not download $name", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun writeDownload(context: Context, body: InputStream, name: String, mime: String): Boolean = body.use { input ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = context.contentResolver
+            var destination: Uri? = null
+            try {
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                    put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+                val inserted = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: return@use false
+                destination = inserted
+                val output = resolver.openOutputStream(inserted)
+                if (output == null) {
+                    resolver.delete(inserted, null, null)
+                    return@use false
+                }
+                output.use { stream -> input.copyTo(stream) }
+                val complete = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+                if (resolver.update(inserted, complete, null, null) == 0) {
+                    resolver.delete(inserted, null, null)
+                    false
+                } else {
+                    true
+                }
+            } catch (error: Exception) {
+                destination?.let { resolver.delete(it, null, null) }
+                false
+            }
+        } else {
+            var file: File? = null
+            try {
+                val directory = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+                    ?: return@use false
+                file = DownloadFiles.create(directory, name) ?: return@use false
+                file.outputStream().use { stream -> input.copyTo(stream) }
+                true
+            } catch (error: Exception) {
+                file?.delete()
+                false
+            }
+        }
+    }
+
+
+    private fun WebResponse.header(name: String): String? = headers.entries
+        .firstOrNull { it.key.equals(name, ignoreCase = true) }
+        ?.value
+        ?.trim()
+
+    private fun sanitizeFilename(name: String?): String {
+        val cleaned = name.orEmpty()
+            .replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_")
+            .trim()
+            .trimStart('.')
+            .take(120)
+            .trimEnd('.', ' ')
+        return cleaned.ifBlank { "download" }
+    }
+
+    private fun loadErrorMessage(code: Int): String = when (code) {
+        WebRequestError.ERROR_OFFLINE -> "You're offline. Check your connection and try again."
+        WebRequestError.ERROR_NET_TIMEOUT -> "The site took too long to respond."
+        WebRequestError.ERROR_UNKNOWN_HOST -> "Could not find this website. Check the address."
+        WebRequestError.ERROR_CONNECTION_REFUSED -> "The website refused the connection."
+        WebRequestError.ERROR_NET_RESET, WebRequestError.ERROR_NET_INTERRUPT -> "The connection was interrupted."
+        WebRequestError.ERROR_REDIRECT_LOOP -> "The website redirected too many times."
+        WebRequestError.ERROR_SECURITY_SSL, WebRequestError.ERROR_SECURITY_BAD_CERT,
+        WebRequestError.ERROR_BAD_HSTS_CERT -> "The website's security certificate is not valid."
+        WebRequestError.ERROR_HTTPS_ONLY -> "This site is only available over HTTPS."
+        WebRequestError.ERROR_PORT_BLOCKED -> "This website uses a blocked port."
+        WebRequestError.ERROR_MALFORMED_URI -> "The website address is invalid."
+        WebRequestError.ERROR_UNKNOWN_PROTOCOL -> "This link uses an unsupported protocol."
+        WebRequestError.ERROR_FILE_NOT_FOUND -> "The requested file could not be found."
+        WebRequestError.ERROR_FILE_ACCESS_DENIED -> "Access to this file was denied."
+        WebRequestError.ERROR_PROXY_CONNECTION_REFUSED -> "The proxy refused the connection."
+        WebRequestError.ERROR_UNKNOWN_PROXY_HOST -> "Could not find the proxy server."
+        WebRequestError.ERROR_SAFEBROWSING_MALWARE_URI -> "This site was blocked because it may contain malware."
+        WebRequestError.ERROR_SAFEBROWSING_UNWANTED_URI -> "This site was blocked as unwanted software."
+        WebRequestError.ERROR_SAFEBROWSING_HARMFUL_URI,
+        WebRequestError.ERROR_SAFEBROWSING_PHISHING_URI -> "This site was blocked as deceptive or harmful."
+        WebRequestError.ERROR_CONTENT_CRASHED -> "The page content crashed. Reload to try again."
+        WebRequestError.ERROR_CORRUPTED_CONTENT, WebRequestError.ERROR_INVALID_CONTENT_ENCODING -> "The page content is damaged or unsupported."
+        else -> "Could not load this page. Try again."
+    }
+
 }

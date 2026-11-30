@@ -1,3 +1,3 @@
 <resources>
-    <color name="osmium_launcher_background">#C6283D</color>
+    <color name="osmium_launcher_background">@color/osmium_brand</color>
 </resources>

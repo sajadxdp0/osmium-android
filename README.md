@@ -23,39 +23,44 @@ Osmium keeps the established Android application ID so existing installs can upd
 
 ## Features
 
-- Tabs, address/search, back and forward, reload, bookmarks, and recent history.
+- Native Compose browser chrome with a consistent, hand-built Osmium icon system.
+- Tabs with search, active-state treatment, close-all, and per-tab desktop mode.
+- Address/search bar with local bookmark and history suggestions and clear connection status.
+- GeckoView rendering with dedicated sessions, loading progress, first-content detection, crash/error recovery, and fullscreen video.
+- Find in page with match counts and previous/next navigation.
+- Back, forward, reload/stop, home, bookmarks, recent history, sharing, and copy-link actions.
 - DuckDuckGo, Kagi, Brave Search, and Startpage search providers.
-- Local app preferences with session state restored across launches.
-- GeckoView tracking protection, restricted third-party tracking cookies, and Global Privacy Control.
+- Android App Links for HTTP/HTTPS and safe handoff of external schemes to installed apps.
+- Downloads stream the authorized response body into Android Downloads, preserving authenticated and POST downloads.
+- Light, dark, and system appearance; page text scaling from 85% to 150%.
+- Local bookmarks/history, selective history removal, and separate history-only versus all-data clearing.
+- Configurable tracking protection alongside restricted tracking cookies and Global Privacy Control.
 - Android and site permission requests denied by default.
-- Clear site data, cookies, cache, and browsing history from settings.
-- GitHub release check and repository links from About.
-- System-aware light and dark appearance.
+- GitHub release checks with pending/disabled state and repository/release links.
 
-## UI/UX research and decisions
+## Product principles
 
-This is a pattern review of official Android browser documentation and store listings, not a usability study. Osmium adopts task-focused patterns without copying competitors' visual identity or feature sprawl:
+- **Quiet by default:** no feed, account, onboarding funnel, or engagement prompts.
+- **Recover, don’t strand:** failed and crashed pages get a readable reason and direct retry/home actions.
+- **Truthful privacy:** local storage is described as local; Osmium does not claim to be incognito, a VPN, or a tracker-free internet.
+- **Native accessibility:** 48 dp minimum primary touch targets, selected/switch/button semantics, scalable text, and scrollable menus/settings.
+- **Stable identity:** the README O-ring, launcher, in-app mark, icons, light theme, and dark theme share one brand system. Wallpaper colors do not override Osmium’s identity.
 
-- **Chrome:** its Android New Tab page can show site shortcuts and optionally hide cards or Discover. Osmium keeps the address/search bar and locally saved site shortcuts while omitting feeds and extra cards.
-- **Firefox:** its home screen supports shortcuts, bookmarks, and return-to-browsing sections. Osmium keeps saved sites on its start page and leaves history accessible from the menu.
-- **Samsung Internet:** its bottom toolbar exposes frequent navigation and tab actions. Osmium keeps compact back, forward, home, bookmark, and menu actions at the bottom.
-- **Brave:** Shields communicates privacy controls in page context. Osmium describes only implemented protections; it does not invent per-site block counts or controls.
+The new-tab page uses the address bar as the single search entry point, then surfaces saved sites and recent history. The tab switcher uses a responsive grid rather than fake page thumbnails. Privacy details distinguish implemented protections from unavailable features such as private tabs, extensions, and per-site permission controls.
 
-The new-tab page uses the address bar as the single search entry point, then surfaces the Osmium mark and a small row of saved favorites. Bookmarks and history remain available from the browser menu. The address bar uses a monospace typeface for URL scanning.
-
-Primary references: [Chrome Android New Tab page](https://support.google.com/chrome/answer/11032183?hl=en&co=GENIE.Platform%3DAndroid), [Chrome Android toolbar position](https://support.google.com/chrome/answer/14181646?hl=en&co=GENIE.Platform%3DAndroid), [Chrome toolbar shortcut](https://support.google.com/chrome/answer/14835450?co=GENIE.Platform%3DAndroid&hl=en), [Material 3 icon buttons](https://m3.material.io/components/icon-buttons/guidelines), [Firefox home screen](https://support.mozilla.org/en-US/kb/customize-firefox-home-screen), [Samsung Internet toolbar](https://www.samsung.com/us/support/answer/ANS10012955/), and [Brave Shields](https://support.brave.com/hc/en-us/articles/360022806212-How-do-I-use-Shields-while-browsing).
+Primary references: [Chrome Android New Tab page](https://support.google.com/chrome/answer/1103281?hl=en&co=GENIE.Platform%3DAndroid), [Material 3 icon buttons](https://m3.material.io/components/icon-buttons/guidelines), [Firefox mobile tab management](https://support.mozilla.org/en-US/kb/use-tabs-firefox-android), and [Brave Shields](https://support.brave.app/hc/en-us/articles/360017925372-What-is-Shields).
 
 ## Browser engine and privacy
 
-Osmium embeds **Mozilla GeckoView** as its web engine. GeckoView's built-in tracking protection is not equivalent to filter lists or protections in other browsers. The app does not include extensions, per-site permission controls, private tabs, or a browser download manager.
+Osmium embeds **Mozilla GeckoView** as its web engine. GeckoView's built-in tracking protection is not equivalent to filter lists or protections in other browsers. Downloads consume Gecko's authorized response stream and save through MediaStore on Android 10+ or app-specific external storage on Android 9. Osmium does not include extensions, private tabs, or per-site permission controls.
 
-Search queries are sent to the selected provider. Websites receive the requests needed to load pages. Location, camera, microphone, and other content permission requests are denied by default.
+Search queries are sent to the selected provider. Websites receive the requests needed to load pages. Bare localhost and private IP addresses default to HTTP for local and intranet pages; explicit URL schemes are preserved. HTTP pages are explicitly marked insecure. Location, camera, microphone, and other content permission requests are denied by default. Global Privacy Control asks sites not to sell or share browsing data, but sites choose whether to honor it.
 
 ## Architecture
 
-- **Rust (`native/`):** browser state and logic, address resolution, bookmarks/history, persistence, action handling, and app behavior.
-- **Kotlin (`app/src/main/java/`):** Android Activity lifecycle and JNI adapters for platform intents, update HTTP requests, and GeckoView sessions/views.
-- **Jetpack Compose:** Android UI built with Material 3 Expressive.
+- **Rust (`native/`):** browser state and logic, address resolution, bookmarks/history, preferences, persistence, action handling, and app behavior.
+- **Kotlin (`app/src/main/java/`):** Android Activity lifecycle and JNI adapters for platform intents, update HTTP requests, GeckoView sessions/views, downloads, and browser tools.
+- **Jetpack Compose:** Material 3 Expressive UI split into browser chrome, library, settings, menu, shared components, theme, brand, and custom-icon files.
 - **GeckoView:** third-party browser engine and Android view/session implementation.
 
 GeckoView is Android's `View`-based API, so Kotlin remains at the platform and engine boundary while Rust owns browser state and logic.
@@ -90,7 +95,7 @@ Install the x86_64 emulator build with:
 adb install -r app/build/outputs/apk/debug/app-x86_64-debug.apk
 ```
 
-Run the Rust state tests with `cargo test --manifest-path native/Cargo.toml`. Android debug and release builds run through the Gradle wrapper.
+Run the Rust state tests and checks with `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test --all-targets` from `native/`. Run Android unit tests, lint, and all debug/release APK builds with `ANDROID_HOME="$HOME/Android/Sdk" ./gradlew :app:test :app:lint :app:assemble`.
 
 ## References
 

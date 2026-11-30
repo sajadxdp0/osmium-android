@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The launcher and in-app artwork use this exact brand red. -->
+    <color name="osmium_brand">#C83D4F</color>
+    <color name="osmium_on_brand">#FFFFFF</color>
+
+    <!-- Material 3 tonal family derived from the brand seed. -->
+    <color name="osmium_primary_light">#B92034</color>
+    <color name="osmium_primary_dark">#FFB2BB</color>
+    <color name="osmium_primary_container_light">#FFDADC</color>
+    <color name="osmium_primary_container_dark">#8F1528</color>
+    <color name="osmium_on_primary_container_light">#40000D</color>
+    <color name="osmium_on_primary_container_dark">#FFDADC</color>
+
+    <!-- Stable, slightly warm browser surfaces for both system modes. -->
+    <color name="osmium_surface_light">#FFF8F7</color>
+    <color name="osmium_on_surface_light">#24191A</color>
+    <color name="osmium_surface_variant_light">#F4DDDF</color>
+    <color name="osmium_on_surface_variant_light">#524345</color>
+    <color name="osmium_surface_container_light">#FCEAE9</color>
+    <color name="osmium_outline_light">#857375</color>
+
+    <color name="osmium_surface_dark">#1A1112</color>
+    <color name="osmium_on_surface_dark">#F0DEDF</color>
+    <color name="osmium_surface_variant_dark">#524345</color>
+    <color name="osmium_on_surface_variant_dark">#D8C2C4</color>
+    <color name="osmium_surface_container_dark">#271E1F</color>
+    <color name="osmium_outline_dark">#A08C8E</color>
+</resources>

@@ -1,12 +1,12 @@
 <resources>
     <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:colorAccent">#C6283D</item>
+        <item name="android:colorAccent">@color/osmium_primary_light</item>
         <item name="android:windowLightStatusBar">true</item>
-        <item name="android:statusBarColor">#FFF9F8</item>
-        <item name="android:navigationBarColor">#FFF9F8</item>
+        <item name="android:statusBarColor">@color/osmium_surface_light</item>
+        <item name="android:navigationBarColor">@color/osmium_surface_light</item>
         <item name="android:windowActionModeOverlay">true</item>
-        <item name="android:windowBackground">#FFF9F8</item>
+        <item name="android:windowBackground">@color/osmium_surface_light</item>
         <item name="android:windowLightNavigationBar">true</item>
         <item name="android:windowNoTitle">true</item>
     </style>

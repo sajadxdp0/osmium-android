@@ -1,19 +1,30 @@
 package com.sajadxdp.osmium
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.content.res.Configuration
+import android.os.Looper
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import org.mozilla.geckoview.GeckoView
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : ComponentActivity() {
     @JvmField
@@ -21,6 +32,16 @@ class MainActivity : ComponentActivity() {
 
     private val gecko by lazy { GeckoBrowserBridge(this) }
     private var uiState by mutableStateOf(OsmiumUiState())
+    private var fullScreen by mutableStateOf(false)
+    private val checkingUpdates = AtomicBoolean(false)
+    private val exitFullScreenCallback = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() {
+            exitFullScreen()
+        }
+    }
+    private val windowInsetsController by lazy {
+        WindowInsetsControllerCompat(window, window.decorView)
+    }
 
     external fun nativeOnCreate(savedInstanceState: Bundle?): String
     external fun nativeOnResume()
@@ -35,15 +56,31 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         RustBrowserCore.ensureLoaded()
         enableEdgeToEdge()
+        onBackPressedDispatcher.addCallback(this, exitFullScreenCallback)
         applySnapshot(nativeOnCreate(savedInstanceState))
+        gecko.applyBrowserPreferences(uiState.trackingProtection, uiState.textSize, uiState.theme)
+        gecko.setDesktopModeGecko(uiState.activeTabId, uiState.desktopMode)
         if (uiState.url.isNotBlank()) gecko.activate(uiState.activeTabId, uiState.url)
+        if (savedInstanceState == null) handleViewIntent(intent)
         setContent {
             OsmiumApp(
                 state = uiState,
                 dispatch = ::dispatch,
                 browserView = gecko::view,
+                fullScreen = fullScreen,
             )
         }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        updateSystemBarAppearance()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleViewIntent(intent)
     }
 
     override fun onResume() {
@@ -59,12 +96,16 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        gecko.dispose()
         nativeOnDestroy()
-        gecko.closeAll()
         super.onDestroy()
     }
 
     private fun dispatch(action: String, payload: String?) {
+        if (action == "exit_fullscreen") {
+            exitFullScreen()
+            return
+        }
         applySnapshot(nativeOnAction(action, payload))
     }
 
@@ -79,31 +120,54 @@ class MainActivity : ComponentActivity() {
     private fun applySnapshot(snapshot: String) {
         if (snapshot.isBlank()) return
         val next = runCatching { parseSnapshot(snapshot) }.getOrNull() ?: return
-        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+        if (next == uiState) return
+        if (Looper.myLooper() == Looper.getMainLooper()) {
             uiState = next
-        } else {
-            runOnUiThread { uiState = next }
+            updateSystemBarAppearance()
+        } else if (!isFinishing && !isDestroyed) {
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed && uiState != next) {
+                    uiState = next
+                    updateSystemBarAppearance()
+                }
+            }
         }
     }
 
     private fun parseSnapshot(snapshot: String): OsmiumUiState {
         val root = JSONObject(snapshot)
+        val current = uiState
+        val textSize = root.optDouble("textSize", current.textSize.toDouble())
+            .toFloat()
+            .takeIf { it.isFinite() }
+            ?: current.textSize
         return OsmiumUiState(
-            panel = root.optString("panel", "browser"),
-            activeTabId = root.optString("activeTabId", ""),
-            url = root.optString("url", ""),
-            title = root.optString("title", ""),
-            loading = root.optBoolean("loading"),
-            progress = root.optInt("progress").coerceIn(0, 100),
-            canGoBack = root.optBoolean("canGoBack"),
-            canGoForward = root.optBoolean("canGoForward"),
-            bookmarked = root.optBoolean("bookmarked"),
-            tabs = root.optJSONArray("tabs").toTabList(),
-            bookmarks = root.optJSONArray("bookmarks").toEntryList(),
-            history = root.optJSONArray("history").toEntryList(),
-            searchEngine = root.optString("searchEngine", "DuckDuckGo"),
-            updateStatus = root.optString("updateStatus", ""),
-            version = root.optString("version", appVersion()),
+            panel = root.optString("panel", current.panel),
+            activeTabId = root.optString("activeTabId", current.activeTabId),
+            url = root.optString("url", current.url),
+            title = root.optString("title", current.title),
+            loading = root.optBoolean("loading", current.loading),
+            progress = root.optInt("progress", current.progress).coerceIn(0, 100),
+            canGoBack = root.optBoolean("canGoBack", current.canGoBack),
+            canGoForward = root.optBoolean("canGoForward", current.canGoForward),
+            bookmarked = root.optBoolean("bookmarked", current.bookmarked),
+            tabs = if (root.has("tabs")) root.optJSONArray("tabs").toTabList() else current.tabs,
+            bookmarks = if (root.has("bookmarks")) root.optJSONArray("bookmarks").toEntryList() else current.bookmarks,
+            history = if (root.has("history")) root.optJSONArray("history").toEntryList() else current.history,
+            searchEngine = root.optString("searchEngine", current.searchEngine),
+            updateStatus = root.optString("updateStatus", current.updateStatus),
+            version = root.optString("version", current.version),
+            error = root.optString("error", current.error),
+            rendered = root.optBoolean("rendered", current.rendered),
+            desktopMode = root.optBoolean("desktopMode", current.desktopMode),
+            trackingProtection = root.optBoolean("trackingProtection", current.trackingProtection),
+            textSize = textSize,
+            theme = root.optString("theme", current.theme),
+            findVisible = root.optBoolean("findVisible", current.findVisible),
+            findQuery = root.optString("findQuery", current.findQuery),
+            findActive = root.optInt("findActive", current.findActive),
+            findTotal = root.optInt("findTotal", current.findTotal),
+            checkingUpdates = root.optBoolean("checkingUpdates", current.checkingUpdates),
         )
     }
 
@@ -117,6 +181,8 @@ class MainActivity : ComponentActivity() {
                     title = tab.optString("title"),
                     url = tab.optString("url"),
                     active = tab.optBoolean("active"),
+                    loading = tab.optBoolean("loading"),
+                    desktopMode = tab.optBoolean("desktopMode"),
                 ),
             )
         }
@@ -130,7 +196,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    fun geckoView(tabId: String): GeckoView = gecko.view(tabId)
+
+    internal fun currentTrackingProtection(): Boolean = uiState.trackingProtection
+
+
     fun activateGeckoTab(tabId: String?) = gecko.activate(tabId)
     fun ensureGeckoTab(tabId: String, url: String) = gecko.activate(tabId, url)
     fun navigateGecko(tabId: String, url: String) = gecko.navigate(tabId, url)
@@ -140,10 +209,78 @@ class MainActivity : ComponentActivity() {
     fun stopGecko(tabId: String) = gecko.stop(tabId)
     fun closeGeckoTab(tabId: String) = gecko.close(tabId)
     fun clearGeckoData() = gecko.clearBrowsingData()
-    fun showToast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    fun setDesktopModeGecko(tabId: String, enabled: Boolean) = gecko.setDesktopModeGecko(tabId, enabled)
+    fun findGecko(tabId: String, query: String) = gecko.findGecko(tabId, query)
+    fun findNextGecko(tabId: String, forward: Boolean) = gecko.findNextGecko(tabId, forward)
+    fun clearGeckoFinder(tabId: String) = gecko.clearGeckoFinder(tabId)
+    fun setTrackingProtectionGecko(enabled: Boolean) = gecko.setTrackingProtectionGecko(enabled)
+    fun setTextSizeGecko(factor: Float) = gecko.setTextSizeGecko(factor)
+    fun setWebThemeGecko(theme: String) = gecko.setWebThemeGecko(theme)
+    fun applyBrowserPreferences(trackingProtection: Boolean?, textSize: Float?, theme: String?) =
+        gecko.applyBrowserPreferences(trackingProtection, textSize, theme)
+    fun exitFullScreen() = gecko.exitFullScreen()
+
+    fun updateFullScreen(enabled: Boolean) {
+        if (fullScreen != enabled) {
+            fullScreen = enabled
+            exitFullScreenCallback.isEnabled = enabled
+            if (enabled) {
+                windowInsetsController.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                windowInsetsController.hide(WindowInsetsCompat.Type.systemBars())
+            } else {
+                windowInsetsController.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+                windowInsetsController.show(WindowInsetsCompat.Type.systemBars())
+            }
+            updateSystemBarAppearance()
+        }
+    }
+
+    private fun updateSystemBarAppearance() {
+        val dark = when (uiState.theme) {
+            "light" -> false
+            "dark" -> true
+            else -> resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+                Configuration.UI_MODE_NIGHT_YES
+        }
+        windowInsetsController.isAppearanceLightStatusBars = !dark
+        windowInsetsController.isAppearanceLightNavigationBars = !dark
+    }
+
+    fun openLink(url: String) {
+        if (fullScreen) exitFullScreen()
+        dispatch("open_link", url)
+    }
+
+    fun showToast(message: String) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+        } else if (!isFinishing && !isDestroyed) {
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     fun openExternal(url: String) {
-        startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (error: ActivityNotFoundException) {
+            showToast("No app can open this link")
+        } catch (error: SecurityException) {
+            showToast("This link cannot be opened safely")
+        }
+    }
+
+    private fun handleViewIntent(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_VIEW) return
+        val uri = runCatching { intent.data }.getOrNull() ?: return
+        val scheme = uri.scheme?.lowercase().orEmpty()
+        if ((scheme != "http" && scheme != "https") || uri.host.isNullOrBlank()) {
+            showToast("This link is not supported")
+            return
+        }
+        openLink(uri.toString())
     }
 
     fun shareAddress(url: String) {
@@ -151,41 +288,49 @@ class MainActivity : ComponentActivity() {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, url)
         }
-        startActivity(Intent.createChooser(send, "Share page"))
+        try {
+            startActivity(Intent.createChooser(send, "Share page"))
+        } catch (error: ActivityNotFoundException) {
+            showToast("No app can share this page")
+        }
     }
 
     fun checkForUpdates() {
-        Thread {
-            val result = runCatching {
-                val connection = URL(LATEST_RELEASE_API).openConnection() as HttpURLConnection
-                try {
-                    connection.connectTimeout = 8_000
-                    connection.readTimeout = 8_000
-                    connection.setRequestProperty("Accept", "application/vnd.github+json")
-                    connection.setRequestProperty("User-Agent", "Osmium-Android")
-                    check(connection.responseCode == HttpURLConnection.HTTP_OK) {
-                        "GitHub returned HTTP ${connection.responseCode}"
+        if (!checkingUpdates.compareAndSet(false, true)) return
+        lifecycleScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val connection = URL(LATEST_RELEASE_API).openConnection() as HttpURLConnection
+                        try {
+                            connection.connectTimeout = 8_000
+                            connection.readTimeout = 8_000
+                            connection.setRequestProperty("Accept", "application/vnd.github+json")
+                            connection.setRequestProperty("User-Agent", "Osmium-Android")
+                            check(connection.responseCode == HttpURLConnection.HTTP_OK) {
+                                "GitHub returned HTTP ${connection.responseCode}"
+                            }
+                            val release = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                            Triple(
+                                release.getString("tag_name"),
+                                release.optString("html_url").ifBlank { LATEST_RELEASE },
+                                null,
+                            )
+                        } finally {
+                            connection.disconnect()
+                        }
                     }
-                    val release = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-                    Triple(
-                        release.getString("tag_name"),
-                        release.optString("html_url").ifBlank { LATEST_RELEASE },
-                        null,
-                    )
-                } finally {
-                    connection.disconnect()
                 }
-            }
-            runOnUiThread {
                 result.onSuccess { applySnapshot(nativeOnUpdateResult(it.first, it.second, null)) }
                     .onFailure {
-                        applySnapshot(nativeOnUpdateResult(null, null, it.message ?: "Update check failed"))
+                        applySnapshot(nativeOnUpdateResult(null, null, "Could not reach GitHub. Try again."))
                     }
+            } finally {
+                checkingUpdates.set(false)
             }
-        }.start()
+        }
     }
 
-    fun appVersion(): String = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
 
     private companion object {
         const val PROJECT_REPOSITORY = "https://github.com/sajadxdp0/osmium-android"
