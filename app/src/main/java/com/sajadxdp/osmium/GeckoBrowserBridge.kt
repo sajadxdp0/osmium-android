@@ -14,9 +14,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import android.widget.Toast
 import org.mozilla.geckoview.AllowOrDeny
+import org.mozilla.geckoview.ExperimentalGeckoViewApi
 import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoRuntimeSettings
 import org.mozilla.geckoview.GeckoSession
+import org.mozilla.geckoview.PageExtractionController
 import org.mozilla.geckoview.GeckoSessionSettings
 import org.mozilla.geckoview.GeckoView
 import org.mozilla.geckoview.StorageController
@@ -79,6 +81,61 @@ internal class GeckoBrowserBridge(private val activity: MainActivity) {
         runCatching { session.loadUri(url) }.onFailure {
             activity.showToast("Could not open this link")
         }
+    }
+
+    @ExperimentalGeckoViewApi
+    fun openReaderMode(tabId: String, url: String) {
+        val session = sessions[tabId]?.takeIf { it.isOpen }
+        if (session == null) {
+            activity.onReaderModeResult(tabId, url, false)
+            return
+        }
+        runCatching { session.sessionPageExtractor.getPageMetadata() }
+            .onSuccess { result ->
+                result.accept(
+                    { metadata ->
+                        if (sessions[tabId] === session) {
+                            if (metadata?.isReaderable == true) {
+                                extractReaderContent(session, tabId, url)
+                            } else {
+                                activity.onReaderModeResult(tabId, url, false)
+                            }
+                        }
+                    },
+                    {
+                        if (sessions[tabId] === session) {
+                            activity.onReaderModeResult(tabId, url, false)
+                        }
+                    },
+                )
+            }
+            .onFailure { activity.onReaderModeResult(tabId, url, false) }
+    }
+
+    @ExperimentalGeckoViewApi
+    private fun extractReaderContent(session: GeckoSession, tabId: String, url: String) {
+        runCatching {
+            session.sessionPageExtractor.getPageContent(PageExtractionController.ContentParams(true, true))
+        }
+            .onSuccess { result ->
+                result.accept(
+                    { content ->
+                        if (sessions[tabId] === session) {
+                            if (content != null) {
+                                activity.onReaderModeContent(tabId, url, content)
+                            } else {
+                                activity.onReaderModeResult(tabId, url, false)
+                            }
+                        }
+                    },
+                    {
+                        if (sessions[tabId] === session) {
+                            activity.onReaderModeResult(tabId, url, false)
+                        }
+                    },
+                )
+            }
+            .onFailure { activity.onReaderModeResult(tabId, url, false) }
     }
 
     fun activate(tabId: String?, url: String? = null) {

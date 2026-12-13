@@ -1,5 +1,6 @@
 use crate::browser::{
-    BookmarkToggle, BrowserState, Entry, Preferences, DEFAULT_TEXT_SIZE, SEARCH_ENGINES,
+    starts_with_ascii_case_insensitive, BookmarkToggle, BrowserState, Entry, Preferences,
+    DEFAULT_TEXT_SIZE, SEARCH_ENGINES,
 };
 use jni::objects::{JObject, JString, JValue};
 use jni::sys::{jboolean, jfloat, jint, jlong};
@@ -11,13 +12,14 @@ const PREFS: &str = "helium_browser"; // Keep the existing store name so Osmium 
 const PREF_TABS: &str = "tabs";
 const PREF_ACTIVE_TAB: &str = "active_tab";
 const PREF_TAB_DESKTOP_MODES: &str = "tab_desktop_modes";
+const PREF_TAB_GROUPS: &str = "tab_groups";
 const PREF_HISTORY: &str = "history";
 const PREF_BOOKMARKS: &str = "bookmarks";
 const PREF_SEARCH_ENGINE: &str = "search_engine";
 const PREF_TRACKING_PROTECTION: &str = "tracking_protection";
 const PREF_TEXT_SIZE: &str = "text_size";
 const PREF_THEME: &str = "theme";
-const VERSION: &str = "0.6.0";
+const VERSION: &str = "0.7.0";
 const PROJECT_REPOSITORY: &str = "https://github.com/sajadxdp0/osmium-android";
 const RELEASE_PREFIX: &str = "https://github.com/sajadxdp0/osmium-android/releases/";
 
@@ -447,6 +449,12 @@ fn persist<'local>(
         .iter()
         .map(|t| t.desktop_mode)
         .collect::<Vec<_>>();
+    let tab_groups = app
+        .browser
+        .tabs
+        .iter()
+        .map(|tab| tab.group_name.as_deref())
+        .collect::<Vec<_>>();
     for (key, value) in [
         (
             PREF_TABS,
@@ -455,6 +463,10 @@ fn persist<'local>(
         (
             PREF_TAB_DESKTOP_MODES,
             serde_json::to_string(&desktop_modes).unwrap_or_else(|_| "[]".to_owned()),
+        ),
+        (
+            PREF_TAB_GROUPS,
+            serde_json::to_string(&tab_groups).unwrap_or_else(|_| "[]".to_owned()),
         ),
         (
             PREF_BOOKMARKS,
@@ -531,6 +543,19 @@ fn create_app<'local>(env: &mut JNIEnv<'local>, activity: &JObject<'local>) -> J
         history,
         preference_int(env, &prefs, PREF_SEARCH_ENGINE, 0).max(0) as usize,
     );
+    let tab_groups = serde_json::from_str::<Vec<Option<String>>>(&preference_string(
+        env,
+        &prefs,
+        PREF_TAB_GROUPS,
+        "[]",
+    ))
+    .unwrap_or_default();
+    for (index, group_name) in tab_groups.into_iter().enumerate() {
+        let Some(id) = browser.tabs.get(index).map(|tab| tab.id.clone()) else {
+            break;
+        };
+        browser.set_tab_group(&id, group_name.as_deref());
+    }
     let desktop_modes = serde_json::from_str::<Vec<bool>>(&preference_string(
         env,
         &prefs,
@@ -611,6 +636,7 @@ fn snapshot(app: &NativeApp, include_collections: bool) -> String {
                     "url": tab.url,
                     "active": tab.id == app.browser.active_id,
                     "desktopMode": tab.desktop_mode,
+                    "groupName": tab.group_name.as_deref().unwrap_or(""),
                     "loading": tab.loading
                 })
             })
@@ -894,6 +920,45 @@ fn invoke_action<'local>(
         "close_tab" => {
             if let Some(id) = payload {
                 close_tab(env, activity, app, id)?;
+            }
+        }
+        "reader_mode" => {
+            let Some((tab_id, url)) = app
+                .browser
+                .current()
+                .filter(|tab| {
+                    starts_with_ascii_case_insensitive(&tab.url, "http://")
+                        || starts_with_ascii_case_insensitive(&tab.url, "https://")
+                })
+                .map(|tab| (tab.id.clone(), tab.url.clone()))
+            else {
+                return Ok(());
+            };
+            let tab_id = java_string(env, &tab_id)?;
+            let url = java_string(env, &url)?;
+            call_void(
+                env,
+                activity,
+                "openReaderModeGecko",
+                "(Ljava/lang/String;Ljava/lang/String;)V",
+                &[
+                    JValue::Object(tab_id.as_ref()),
+                    JValue::Object(url.as_ref()),
+                ],
+            )?;
+        }
+        "set_tab_group" => {
+            let Some(value) =
+                payload.and_then(|value| serde_json::from_str::<serde_json::Value>(value).ok())
+            else {
+                return Ok(());
+            };
+            let Some(tab_id) = value.get("tabId").and_then(|value| value.as_str()) else {
+                return Ok(());
+            };
+            let group_name = value.get("groupName").and_then(|value| value.as_str());
+            if app.browser.set_tab_group(tab_id, group_name) {
+                persist(env, activity, app)?;
             }
         }
         "close_all_tabs" => {
@@ -1528,6 +1593,8 @@ mod tests {
     #[test]
     fn snapshots_keep_scalars_when_collections_are_omitted() {
         let mut app = test_app(&["https://one.test"]);
+        let tab_id = app.browser.active_id.clone();
+        app.browser.set_tab_group(&tab_id, Some("Reading"));
         app.browser.tabs[0].desktop_mode = true;
         app.browser.tabs[0].loading = true;
         app.preferences.tracking_protection = false;
@@ -1541,6 +1608,7 @@ mod tests {
         assert!(full["bookmarks"].is_array());
         assert!(full["history"].is_array());
         assert_eq!(full["tabs"][0]["desktopMode"], true);
+        assert_eq!(full["tabs"][0]["groupName"], "Reading");
         assert_eq!(full["tabs"][0]["loading"], true);
         assert_eq!(full["trackingProtection"], false);
         assert!((full["textSize"].as_f64().unwrap() - 1.4).abs() < 0.000001);

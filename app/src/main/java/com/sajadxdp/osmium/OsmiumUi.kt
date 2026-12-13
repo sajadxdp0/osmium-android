@@ -57,7 +57,7 @@ data class OsmiumUiState(
     val history: List<OsmiumEntry> = emptyList(),
     val searchEngine: String = "DuckDuckGo",
     val updateStatus: String = "",
-    val version: String = "0.6.0",
+    val version: String = "0.7.0",
     val error: String = "",
     val rendered: Boolean = false,
     val desktopMode: Boolean = false,
@@ -69,6 +69,7 @@ data class OsmiumUiState(
     val findActive: Int = 0,
     val findTotal: Int = 0,
     val checkingUpdates: Boolean = false,
+    val readerContent: String? = null,
 )
 
 @Immutable
@@ -79,6 +80,7 @@ data class OsmiumTab(
     val active: Boolean,
     val loading: Boolean = false,
     val desktopMode: Boolean = false,
+    val groupName: String? = null,
 )
 
 @Immutable
@@ -105,6 +107,9 @@ fun OsmiumApp(
         if (action == "clear_data") clearConfirm = true else dispatch(action, payload)
     }
     BackHandler { dispatch(if (fullScreen) "exit_fullscreen" else "system_back", null) }
+    BackHandler(enabled = state.readerContent != null && state.panel == "browser") {
+        dispatch("reader_close", null)
+    }
     BackHandler(enabled = menuOpen || siteInfoOpen || clearConfirm) {
         menuOpen = false
         siteInfoOpen = false

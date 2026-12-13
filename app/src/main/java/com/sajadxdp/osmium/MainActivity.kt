@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import org.mozilla.geckoview.ExperimentalGeckoViewApi
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.atomic.AtomicBoolean
@@ -106,6 +107,15 @@ class MainActivity : ComponentActivity() {
             exitFullScreen()
             return
         }
+        if (action == "reader_close") {
+            uiState = uiState.copy(readerContent = null)
+            return
+        }
+        if (action == "navigate" || action == "back" || action == "forward" ||
+            action == "reload" || action == "open_link"
+        ) {
+            uiState = uiState.copy(readerContent = null)
+        }
         applySnapshot(nativeOnAction(action, payload))
     }
 
@@ -141,10 +151,15 @@ class MainActivity : ComponentActivity() {
             .toFloat()
             .takeIf { it.isFinite() }
             ?: current.textSize
+        val activeTabId = root.optString("activeTabId", current.activeTabId)
+        val url = root.optString("url", current.url)
+        val readerContent = current.readerContent.takeIf {
+            activeTabId == current.activeTabId && url == current.url
+        }
         return OsmiumUiState(
             panel = root.optString("panel", current.panel),
-            activeTabId = root.optString("activeTabId", current.activeTabId),
-            url = root.optString("url", current.url),
+            activeTabId = activeTabId,
+            url = url,
             title = root.optString("title", current.title),
             loading = root.optBoolean("loading", current.loading),
             progress = root.optInt("progress", current.progress).coerceIn(0, 100),
@@ -168,6 +183,7 @@ class MainActivity : ComponentActivity() {
             findActive = root.optInt("findActive", current.findActive),
             findTotal = root.optInt("findTotal", current.findTotal),
             checkingUpdates = root.optBoolean("checkingUpdates", current.checkingUpdates),
+            readerContent = readerContent,
         )
     }
 
@@ -183,6 +199,7 @@ class MainActivity : ComponentActivity() {
                     active = tab.optBoolean("active"),
                     loading = tab.optBoolean("loading"),
                     desktopMode = tab.optBoolean("desktopMode"),
+                    groupName = tab.optString("groupName").takeIf { it.isNotBlank() },
                 ),
             )
         }
@@ -250,6 +267,27 @@ class MainActivity : ComponentActivity() {
     fun openLink(url: String) {
         if (fullScreen) exitFullScreen()
         dispatch("open_link", url)
+    }
+
+    @ExperimentalGeckoViewApi
+    fun openReaderModeGecko(tabId: String, url: String) = gecko.openReaderMode(tabId, url)
+
+    fun onReaderModeResult(tabId: String, url: String, readerable: Boolean) {
+        runOnUiThread {
+            if (uiState.activeTabId != tabId || uiState.url != url) return@runOnUiThread
+            if (!readerable) showToast("Reader mode is unavailable for this page")
+        }
+    }
+
+    fun onReaderModeContent(tabId: String, url: String, content: String) {
+        runOnUiThread {
+            if (uiState.activeTabId != tabId || uiState.url != url) return@runOnUiThread
+            if (content.isBlank()) {
+                showToast("Reader mode could not extract this page")
+                return@runOnUiThread
+            }
+            uiState = uiState.copy(readerContent = content)
+        }
     }
 
     fun showToast(message: String) {

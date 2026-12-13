@@ -43,6 +43,8 @@ internal fun MenuSheet(
     val context = LocalContext.current
     val clipboard = context.getSystemService(ClipboardManager::class.java)
     val hasPage = state.url.isNotBlank()
+    val canOpenReader = state.rendered && state.error.isBlank() &&
+        (state.url.startsWith("http://", ignoreCase = true) || state.url.startsWith("https://", ignoreCase = true))
     Column(
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
     ) {
@@ -68,6 +70,7 @@ internal fun MenuSheet(
             clipboard?.setPrimaryClip(ClipData.newPlainText("Link", state.url))
             Toast.makeText(context, "Link copied", Toast.LENGTH_SHORT).show()
         }
+        MenuRow(OsmiumIcons.Find, "Open in reader", enabled = canOpenReader) { dispatch("reader_mode", null) }
         HorizontalDivider(Modifier.padding(vertical = 7.dp), color = MaterialTheme.colorScheme.outlineVariant)
         MenuRow(OsmiumIcons.Tabs, "Tabs", value = state.tabs.size.toString()) { dispatch("tabs", null) }
         MenuRow(OsmiumIcons.Bookmark, "Bookmarks") { dispatch("bookmarks", null) }

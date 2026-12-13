@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -108,7 +109,11 @@ internal fun BrowserContent(
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (state.url.isBlank()) {
+            if (state.readerContent != null) {
+                ReaderPage(state.title, state.url, state.readerContent) {
+                    dispatch("reader_close", null)
+                }
+            } else if (state.url.isBlank()) {
                 HomeContent(state, dispatch)
             } else if (state.activeTabId.isNotEmpty()) {
                 androidx.compose.runtime.key(state.activeTabId) {
@@ -123,6 +128,40 @@ internal fun BrowserContent(
             } else if (state.url.isNotBlank() && !state.rendered) {
                 PageLoading(state, dispatch)
             }
+        }
+    }
+}
+
+@Composable
+private fun ReaderPage(title: String, url: String, content: String, close: () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Reader mode", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Text(urlHost(url), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            TextButton(onClick = close) { Text("Done") }
+        }
+        Text(
+            title.ifBlank { "Article" },
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.SemiBold,
+        )
+        SelectionContainer {
+            Text(
+                content,
+                style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 30.sp),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
         }
     }
 }
@@ -250,7 +289,11 @@ private fun AddressBar(
                         SuggestionRow(
                             icon = OsmiumIcons.Search,
                             title = query,
-                            subtitle = "Search with ${state.searchEngine}",
+                            subtitle = if (query.trimStart().startsWith("!")) {
+                                "Local shortcuts: !w, !yt, !gh, !r, !mdn, !so"
+                            } else {
+                                "Search with ${state.searchEngine}"
+                            },
                             onClick = {
                                 userEdited = false
                                 keyboard?.hide()

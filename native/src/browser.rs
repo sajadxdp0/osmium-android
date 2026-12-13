@@ -18,6 +18,7 @@ pub struct Tab {
     pub error: String,
     pub rendered: bool,
     pub desktop_mode: bool,
+    pub group_name: Option<String>,
 }
 
 impl Tab {
@@ -33,6 +34,7 @@ impl Tab {
             error: String::new(),
             rendered: false,
             desktop_mode: false,
+            group_name: None,
         }
     }
 
@@ -275,9 +277,7 @@ impl BrowserState {
         if query.is_empty() {
             return None;
         }
-        let url = SEARCH_ENGINES[self.search_engine]
-            .template
-            .replace("%s", &encode_query(query));
+        let url = resolve_search(query, SEARCH_ENGINES[self.search_engine].template);
         let tab = self.current_mut()?;
         tab.start_navigation(&url);
         Some(url)
@@ -306,6 +306,33 @@ impl BrowserState {
             return false;
         };
         tab.desktop_mode = enabled;
+        true
+    }
+
+    pub fn set_tab_group(&mut self, tab_id: &str, group_name: Option<&str>) -> bool {
+        let Some(index) = self.tabs.iter().position(|tab| tab.id == tab_id) else {
+            return false;
+        };
+        let group_name = match group_name {
+            Some(name) => {
+                let Some(name) = normalize_tab_group_name(name) else {
+                    return false;
+                };
+                Some(
+                    self.tabs
+                        .iter()
+                        .filter_map(|tab| tab.group_name.as_deref())
+                        .find(|existing| existing.eq_ignore_ascii_case(&name))
+                        .unwrap_or(&name)
+                        .to_owned(),
+                )
+            }
+            None => None,
+        };
+        if self.tabs[index].group_name == group_name {
+            return false;
+        }
+        self.tabs[index].group_name = group_name;
         true
     }
 
@@ -529,6 +556,66 @@ fn same_page_url(left: &str, right: &str) -> bool {
     without_root_slash(left) == without_root_slash(right)
 }
 
+fn normalize_tab_group_name(name: &str) -> Option<String> {
+    let name = name
+        .chars()
+        .filter(|character| !character.is_control())
+        .take(24)
+        .collect::<String>();
+    let name = name.trim();
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
+const SEARCH_BANGS: &[(&str, &str)] = &[
+    ("!w", "https://en.wikipedia.org/w/index.php?search=%s"),
+    ("!wiki", "https://en.wikipedia.org/w/index.php?search=%s"),
+    ("!yt", "https://www.youtube.com/results?search_query=%s"),
+    (
+        "!youtube",
+        "https://www.youtube.com/results?search_query=%s",
+    ),
+    ("!gh", "https://github.com/search?q=%s"),
+    ("!github", "https://github.com/search?q=%s"),
+    ("!r", "https://www.reddit.com/search/?q=%s"),
+    ("!reddit", "https://www.reddit.com/search/?q=%s"),
+    ("!mdn", "https://developer.mozilla.org/en-US/search?q=%s"),
+    ("!so", "https://stackoverflow.com/search?q=%s"),
+    ("!stackoverflow", "https://stackoverflow.com/search?q=%s"),
+];
+
+fn search_bang_template(bang: &str) -> Option<&'static str> {
+    SEARCH_BANGS
+        .iter()
+        .find_map(|(name, template)| name.eq_ignore_ascii_case(bang).then_some(*template))
+}
+
+fn resolve_bang_search(query: &str) -> Option<String> {
+    let (bang, template) = query
+        .split_whitespace()
+        .find_map(|word| search_bang_template(word).map(|template| (word, template)))?;
+    let mut terms = String::with_capacity(query.len());
+    let mut removed_bang = false;
+    for word in query.split_whitespace() {
+        if !removed_bang && word.eq_ignore_ascii_case(bang) {
+            removed_bang = true;
+            continue;
+        }
+        if !terms.is_empty() {
+            terms.push(' ');
+        }
+        terms.push_str(word);
+    }
+    if terms.is_empty() {
+        return None;
+    }
+    Some(template.replace("%s", &encode_query(&terms)))
+}
+
+fn resolve_search(query: &str, search_template: &str) -> String {
+    resolve_bang_search(query)
+        .unwrap_or_else(|| search_template.replace("%s", &encode_query(query)))
+}
+
 pub fn resolve_address(input: &str, search_template: &str) -> String {
     let query = input.trim();
     if query.is_empty() {
@@ -543,8 +630,8 @@ pub fn resolve_address(input: &str, search_template: &str) -> String {
     if is_local_address(query) {
         return format!("http://{query}");
     }
-    if query.contains(' ') || !query.contains('.') {
-        return search_template.replace("%s", &encode_query(query));
+    if query.chars().any(char::is_whitespace) || !query.contains('.') {
+        return resolve_search(query, search_template);
     }
     format!("https://{query}")
 }
@@ -573,7 +660,7 @@ fn is_local_address(query: &str) -> bool {
             })
 }
 
-fn starts_with_ascii_case_insensitive(value: &str, prefix: &str) -> bool {
+pub(crate) fn starts_with_ascii_case_insensitive(value: &str, prefix: &str) -> bool {
     value
         .get(..prefix.len())
         .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
@@ -788,6 +875,66 @@ mod tests {
     }
 
     #[test]
+    fn local_bangs_route_searches_to_the_named_site() {
+        assert_eq!(
+            resolve_address("!W rust ownership", SEARCH),
+            "https://en.wikipedia.org/w/index.php?search=rust+ownership"
+        );
+        assert_eq!(
+            resolve_address("systems !gh browser", SEARCH),
+            "https://github.com/search?q=systems+browser"
+        );
+        assert_eq!(
+            resolve_address("!yt café & tea", SEARCH),
+            "https://www.youtube.com/results?search_query=caf%C3%A9+%26+tea"
+        );
+        assert_eq!(
+            resolve_address("!unknown phrase", SEARCH),
+            "https://search.example/?q=%21unknown+phrase"
+        );
+        assert_eq!(
+            resolve_address("!w", SEARCH),
+            "https://search.example/?q=%21w"
+        );
+
+        let mut state = BrowserState::restore(vec![], 0, vec![], vec![], 0);
+        assert_eq!(
+            state.search("Rust !mdn ownership"),
+            Some("https://developer.mozilla.org/en-US/search?q=Rust+ownership".to_owned())
+        );
+    }
+
+    #[test]
+    fn tab_groups_are_local_canonical_and_bounded() {
+        let mut state = BrowserState::restore(
+            vec!["https://one.test".into(), "https://two.test".into()],
+            0,
+            vec![],
+            vec![],
+            0,
+        );
+        let first = state.tabs[0].id.clone();
+        let second = state.tabs[1].id.clone();
+
+        assert!(state.set_tab_group(&first, Some("  Work  ")));
+        assert_eq!(state.tabs[0].group_name.as_deref(), Some("Work"));
+        assert!(state.set_tab_group(&second, Some("work")));
+        assert_eq!(state.tabs[1].group_name.as_deref(), Some("Work"));
+        assert!(!state.set_tab_group("missing", Some("Other")));
+        assert!(!state.set_tab_group(&first, Some(" \n ")));
+        assert!(state.set_tab_group(&first, None));
+        assert_eq!(state.tabs[0].group_name, None);
+        assert_eq!(state.tabs[1].group_name.as_deref(), Some("Work"));
+        assert!(!state.set_tab_group(&second, Some("Work")));
+        let long_name = "🧭".repeat(30);
+        assert!(state.set_tab_group(&second, Some(&long_name)));
+        assert_eq!(
+            state.tabs[1].group_name.as_deref().unwrap().chars().count(),
+            24
+        );
+    }
+
+    #[test]
     fn toggle_bookmark_adds_and_removes_using_page_identity() {
         let mut state =
             BrowserState::restore(vec!["https://site.test".into()], 0, vec![], vec![], 0);
@@ -841,6 +988,7 @@ mod tests {
         assert!(!tab.rendered);
         assert!(!tab.desktop_mode);
         assert!(!tab.loading);
+        assert_eq!(tab.group_name, None);
     }
 
     #[test]
