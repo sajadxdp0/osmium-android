@@ -61,7 +61,12 @@ class MainActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this, exitFullScreenCallback)
         applySnapshot(nativeOnCreate(savedInstanceState))
         refreshMediaLibrary()
-        gecko.applyBrowserPreferences(uiState.trackingProtection, uiState.textSize, uiState.theme)
+        gecko.applyBrowserPreferences(
+            uiState.trackingProtection,
+            uiState.textSize,
+            uiState.theme,
+            uiState.fullAccessibilityTree,
+        )
         gecko.setDesktopModeGecko(uiState.activeTabId, uiState.desktopMode)
         if (uiState.url.isNotBlank()) gecko.activate(uiState.activeTabId, uiState.url)
         if (savedInstanceState == null) handleViewIntent(intent)
@@ -193,6 +198,7 @@ class MainActivity : ComponentActivity() {
             rendered = root.optBoolean("rendered", current.rendered),
             desktopMode = root.optBoolean("desktopMode", current.desktopMode),
             trackingProtection = root.optBoolean("trackingProtection", current.trackingProtection),
+            fullAccessibilityTree = root.optBoolean("fullAccessibilityTree", current.fullAccessibilityTree),
             textSize = textSize,
             theme = root.optString("theme", current.theme),
             findVisible = root.optBoolean("findVisible", current.findVisible),
@@ -233,6 +239,7 @@ class MainActivity : ComponentActivity() {
 
 
     internal fun currentTrackingProtection(): Boolean = uiState.trackingProtection
+    internal fun currentFullAccessibilityTree(): Boolean = uiState.fullAccessibilityTree
 
 
     fun activateGeckoTab(tabId: String?) = gecko.activate(tabId)
@@ -249,10 +256,15 @@ class MainActivity : ComponentActivity() {
     fun findNextGecko(tabId: String, forward: Boolean) = gecko.findNextGecko(tabId, forward)
     fun clearGeckoFinder(tabId: String) = gecko.clearGeckoFinder(tabId)
     fun setTrackingProtectionGecko(enabled: Boolean) = gecko.setTrackingProtectionGecko(enabled)
+    fun setFullAccessibilityTreeGecko(enabled: Boolean) = gecko.setFullAccessibilityTreeGecko(enabled)
     fun setTextSizeGecko(factor: Float) = gecko.setTextSizeGecko(factor)
     fun setWebThemeGecko(theme: String) = gecko.setWebThemeGecko(theme)
-    fun applyBrowserPreferences(trackingProtection: Boolean?, textSize: Float?, theme: String?) =
-        gecko.applyBrowserPreferences(trackingProtection, textSize, theme)
+    fun applyBrowserPreferences(
+        trackingProtection: Boolean?,
+        textSize: Float?,
+        theme: String?,
+        fullAccessibilityTree: Boolean?,
+    ) = gecko.applyBrowserPreferences(trackingProtection, textSize, theme, fullAccessibilityTree)
     fun exitFullScreen() = gecko.exitFullScreen()
 
     fun updateFullScreen(enabled: Boolean) {

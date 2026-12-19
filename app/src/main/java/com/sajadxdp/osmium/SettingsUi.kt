@@ -72,6 +72,14 @@ internal fun SettingsPanel(state: OsmiumUiState, dispatch: (String, String?) -> 
                 }
             }
             item {
+                SectionLabel("ACCESSIBILITY")
+                SettingSwitch(
+                    "Full web accessibility tree",
+                    "Expose all webpage controls to Android screen readers. May use more memory on complex pages.",
+                    state.fullAccessibilityTree,
+                ) { dispatch("full_accessibility_tree", it.toString()) }
+            }
+            item {
                 SectionLabel("SEARCH")
                 Card(shape = MaterialTheme.shapes.large, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
                     Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {

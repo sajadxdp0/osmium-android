@@ -31,6 +31,7 @@ internal class GeckoBrowserBridge(private val activity: MainActivity) {
     private val sessions = LinkedHashMap<String, GeckoSession>()
     private val views = LinkedHashMap<String, GeckoView>()
     private var trackingProtection = activity.currentTrackingProtection()
+    private var fullAccessibilityTree = activity.currentFullAccessibilityTree()
     private val desktopModes = mutableMapOf<String, Boolean>()
     private val tabUrls = mutableMapOf<String, String>()
     private val finderQueries = mutableMapOf<String, String>()
@@ -50,6 +51,7 @@ internal class GeckoBrowserBridge(private val activity: MainActivity) {
         val session = GeckoSession()
         session.settings.apply {
             setUseTrackingProtection(trackingProtection)
+            setFullAccessibilityTree(fullAccessibilityTree)
             setSuspendMediaWhenInactive(true)
             applyDesktopMode(desktopModes[tabId] == true)
         }
@@ -239,6 +241,11 @@ internal class GeckoBrowserBridge(private val activity: MainActivity) {
         sessions.values.forEach { runCatching { it.settings.setUseTrackingProtection(enabled) } }
     }
 
+    fun setFullAccessibilityTreeGecko(enabled: Boolean) {
+        fullAccessibilityTree = enabled
+        sessions.values.forEach { runCatching { it.settings.setFullAccessibilityTree(enabled) } }
+    }
+
     fun setTextSizeGecko(factor: Float) {
         if (!factor.isFinite()) return
         runCatching { runtime.settings.setFontSizeFactor(factor.coerceIn(0.75f, 2f)) }
@@ -253,8 +260,14 @@ internal class GeckoBrowserBridge(private val activity: MainActivity) {
         runCatching { runtime.settings.setPreferredColorScheme(scheme) }
     }
 
-    fun applyBrowserPreferences(trackingProtection: Boolean?, textSize: Float?, theme: String?) {
+    fun applyBrowserPreferences(
+        trackingProtection: Boolean?,
+        textSize: Float?,
+        theme: String?,
+        fullAccessibilityTree: Boolean?,
+    ) {
         trackingProtection?.let(::setTrackingProtectionGecko)
+        fullAccessibilityTree?.let(::setFullAccessibilityTreeGecko)
         textSize?.let(::setTextSizeGecko)
         theme?.let(::setWebThemeGecko)
     }

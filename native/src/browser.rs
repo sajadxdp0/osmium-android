@@ -118,6 +118,7 @@ pub const DEFAULT_TEXT_SIZE: f32 = 1.0;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Preferences {
     pub tracking_protection: bool,
+    pub full_accessibility_tree: bool,
     pub text_size: f32,
     pub theme: Theme,
 }
@@ -126,6 +127,7 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             tracking_protection: true,
+            full_accessibility_tree: false,
             text_size: DEFAULT_TEXT_SIZE,
             theme: Theme::System,
         }
@@ -133,9 +135,15 @@ impl Default for Preferences {
 }
 
 impl Preferences {
-    pub fn restore(tracking_protection: bool, text_size: f32, theme: &str) -> Self {
+    pub fn restore(
+        tracking_protection: bool,
+        full_accessibility_tree: bool,
+        text_size: f32,
+        theme: &str,
+    ) -> Self {
         Self {
             tracking_protection,
+            full_accessibility_tree,
             text_size: if text_size.is_finite() {
                 text_size.clamp(MIN_TEXT_SIZE, MAX_TEXT_SIZE)
             } else {
@@ -1014,6 +1022,7 @@ mod tests {
     fn preferences_clamp_text_and_validate_theme() {
         let mut preferences = Preferences::default();
         assert!(preferences.tracking_protection);
+        assert!(!preferences.full_accessibility_tree);
         assert_eq!(preferences.text_size, DEFAULT_TEXT_SIZE);
         assert_eq!(preferences.theme, Theme::System);
         assert_eq!(preferences.set_text_size("0.1"), Some(MIN_TEXT_SIZE));
@@ -1027,8 +1036,9 @@ mod tests {
         assert!(!preferences.set_theme("sepia"));
         assert_eq!(preferences.theme, Theme::Dark);
 
-        let restored = Preferences::restore(false, f32::NAN, "invalid");
+        let restored = Preferences::restore(false, true, f32::NAN, "invalid");
         assert!(!restored.tracking_protection);
+        assert!(restored.full_accessibility_tree);
         assert_eq!(restored.text_size, DEFAULT_TEXT_SIZE);
         assert_eq!(restored.theme, Theme::System);
     }

@@ -17,9 +17,10 @@ const PREF_HISTORY: &str = "history";
 const PREF_BOOKMARKS: &str = "bookmarks";
 const PREF_SEARCH_ENGINE: &str = "search_engine";
 const PREF_TRACKING_PROTECTION: &str = "tracking_protection";
+const PREF_FULL_ACCESSIBILITY_TREE: &str = "full_accessibility_tree";
 const PREF_TEXT_SIZE: &str = "text_size";
 const PREF_THEME: &str = "theme";
-const VERSION: &str = "0.7.1";
+const VERSION: &str = "0.7.2";
 const PROJECT_REPOSITORY: &str = "https://github.com/sajadxdp0/osmium-android";
 const RELEASE_PREFIX: &str = "https://github.com/sajadxdp0/osmium-android/releases/";
 
@@ -511,6 +512,16 @@ fn persist<'local>(
             JValue::Bool(app.preferences.tracking_protection as jboolean),
         ],
     )?;
+    let key = java_string(env, PREF_FULL_ACCESSIBILITY_TREE)?;
+    env.call_method(
+        &editor,
+        "putBoolean",
+        "(Ljava/lang/String;Z)Landroid/content/SharedPreferences$Editor;",
+        &[
+            JValue::Object(key.as_ref()),
+            JValue::Bool(app.preferences.full_accessibility_tree as jboolean),
+        ],
+    )?;
     let key = java_string(env, PREF_TEXT_SIZE)?;
     env.call_method(
         &editor,
@@ -570,6 +581,7 @@ fn create_app<'local>(env: &mut JNIEnv<'local>, activity: &JObject<'local>) -> J
     }
     let preferences = Preferences::restore(
         preference_bool(env, &prefs, PREF_TRACKING_PROTECTION, true),
+        preference_bool(env, &prefs, PREF_FULL_ACCESSIBILITY_TREE, false),
         preference_float(env, &prefs, PREF_TEXT_SIZE, DEFAULT_TEXT_SIZE),
         &preference_string(env, &prefs, PREF_THEME, "system"),
     );
@@ -614,6 +626,7 @@ fn snapshot(app: &NativeApp, include_collections: bool) -> String {
         "rendered": current.is_some_and(|t| t.rendered),
         "desktopMode": current.is_some_and(|t| t.desktop_mode),
         "trackingProtection": app.preferences.tracking_protection,
+        "fullAccessibilityTree": app.preferences.full_accessibility_tree,
         "textSize": app.preferences.text_size,
         "theme": app.preferences.theme.as_str(),
         "findVisible": app.find.visible,
@@ -681,6 +694,15 @@ fn configure_gecko_tab(
         "(Z)V",
         &[JValue::Bool(
             app.preferences.tracking_protection as jboolean,
+        )],
+    )?;
+    call_void(
+        env,
+        activity,
+        "setFullAccessibilityTreeGecko",
+        "(Z)V",
+        &[JValue::Bool(
+            app.preferences.full_accessibility_tree as jboolean,
         )],
     )?;
     call_void(
@@ -1063,6 +1085,19 @@ fn invoke_action<'local>(
                     env,
                     activity,
                     "setTrackingProtectionGecko",
+                    "(Z)V",
+                    &[JValue::Bool(enabled as jboolean)],
+                )?;
+                persist(env, activity, app)?;
+            }
+        }
+        "full_accessibility_tree" => {
+            if let Some(enabled) = payload.and_then(parse_bool_payload) {
+                app.preferences.full_accessibility_tree = enabled;
+                call_void(
+                    env,
+                    activity,
+                    "setFullAccessibilityTreeGecko",
                     "(Z)V",
                     &[JValue::Bool(enabled as jboolean)],
                 )?;
@@ -1601,6 +1636,7 @@ mod tests {
         app.browser.tabs[0].desktop_mode = true;
         app.browser.tabs[0].loading = true;
         app.preferences.tracking_protection = false;
+        app.preferences.full_accessibility_tree = true;
         app.preferences.set_text_size("1.4");
         app.preferences.set_theme("light");
         show_finder(&mut app);
@@ -1614,6 +1650,7 @@ mod tests {
         assert_eq!(full["tabs"][0]["groupName"], "Reading");
         assert_eq!(full["tabs"][0]["loading"], true);
         assert_eq!(full["trackingProtection"], false);
+        assert_eq!(full["fullAccessibilityTree"], true);
         assert!((full["textSize"].as_f64().unwrap() - 1.4).abs() < 0.000001);
         assert_eq!(full["theme"], "light");
         assert_eq!(full["checkingUpdates"], true);
@@ -1635,6 +1672,7 @@ mod tests {
             "rendered",
             "desktopMode",
             "trackingProtection",
+            "fullAccessibilityTree",
             "textSize",
             "theme",
             "findVisible",

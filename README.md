@@ -33,6 +33,7 @@ Osmium keeps the established Android application ID so existing installs can upd
 - Android App Links for HTTP/HTTPS and safe handoff of external schemes to installed apps.
 - Downloads preserve Gecko-authorized authenticated and POST responses. Images, audio, and video are saved into a private on-device Media library with category filters, offline open, sharing, and confirmed deletion; other downloads remain in Android Downloads.
 - Light, dark, and system appearance; page text scaling from 85% to 150%.
+- Optional full webpage accessibility tree for screen-reader navigation of complex controls; may use more memory on long pages.
 - Local bookmarks/history, selective history removal, and separate history-only versus all-data clearing.
 - Configurable tracking protection alongside restricted tracking cookies and Global Privacy Control.
 - Android and site permission requests denied by default.
@@ -43,7 +44,7 @@ Osmium keeps the established Android application ID so existing installs can upd
 - **Quiet by default:** no feed, account, onboarding funnel, or engagement prompts.
 - **Recover, don’t strand:** failed and crashed pages get a readable reason and direct retry/home actions.
 - **Truthful privacy:** local storage is described as local; Osmium does not claim to be incognito, a VPN, or a tracker-free internet.
-- **Native accessibility:** 48 dp minimum primary touch targets, selected/switch/button semantics, scalable text, and scrollable menus/settings.
+- **Native accessibility:** 48 dp minimum primary touch targets, selected/switch/button semantics, scalable text, and scrollable menus/settings. The optional full webpage accessibility tree exposes complex web controls to Android screen readers; site challenges remain user-completed.
 - **Stable identity:** the README O-ring, launcher, in-app mark, icons, light theme, and dark theme share one brand system. Wallpaper colors do not override Osmium’s identity.
 
 The new-tab page uses the address bar as the single search entry point, then surfaces saved sites and recent history. The tab switcher uses a responsive grid rather than fake page thumbnails. Privacy details distinguish implemented protections from unavailable features such as private tabs, extensions, and per-site permission controls.
