@@ -57,7 +57,7 @@ data class OsmiumUiState(
     val history: List<OsmiumEntry> = emptyList(),
     val searchEngine: String = "DuckDuckGo",
     val updateStatus: String = "",
-    val version: String = "0.7.0",
+    val version: String = "0.7.1",
     val error: String = "",
     val rendered: Boolean = false,
     val desktopMode: Boolean = false,
@@ -70,6 +70,7 @@ data class OsmiumUiState(
     val findTotal: Int = 0,
     val checkingUpdates: Boolean = false,
     val readerContent: String? = null,
+    val media: List<OsmiumMedia> = emptyList(),
 )
 
 @Immutable
@@ -85,6 +86,16 @@ data class OsmiumTab(
 
 @Immutable
 data class OsmiumEntry(val title: String, val url: String)
+
+@Immutable
+data class OsmiumMedia(
+    val id: String,
+    val name: String,
+    val mimeType: String,
+    val kind: MediaKind,
+    val sizeBytes: Long,
+    val modifiedAt: Long,
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -134,6 +145,7 @@ fun OsmiumApp(
                         "tabs" -> TabsPanel(state, uiDispatch)
                         "bookmarks" -> EntriesPanel("Bookmarks", "Saved on this device", state.bookmarks, OsmiumIcons.Bookmark, uiDispatch)
                         "history" -> EntriesPanel("History", "Your recent visits", state.history, OsmiumIcons.History, uiDispatch, action = "history")
+                        "media" -> MediaPanel(state.media, uiDispatch)
                         "settings" -> SettingsPanel(state, uiDispatch)
                         "about" -> AboutPanel(state, uiDispatch)
                         "privacy" -> PrivacyPanel(state, uiDispatch)
@@ -179,7 +191,7 @@ fun OsmiumApp(
                     onDismissRequest = { clearConfirm = false },
                     icon = { Icon(OsmiumIcons.Trash, null, tint = MaterialTheme.colorScheme.error) },
                     title = { Text("Clear browsing data?") },
-                    text = { Text("This removes local history, cookies, cache, and site data. Open tabs will close. Bookmarks stay on this device.") },
+                    text = { Text("This removes local history, cookies, cache, and site data. Open tabs will close. Bookmarks and downloaded media stay on this device.") },
                     confirmButton = {
                         Button(
                             onClick = { clearConfirm = false; dispatch("clear_data", null) },

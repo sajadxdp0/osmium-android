@@ -31,7 +31,7 @@ Osmium keeps the established Android application ID so existing installs can upd
 - Back, forward, reload/stop, home, bookmarks, recent history, sharing, and copy-link actions.
 - DuckDuckGo, Kagi, Brave Search, and Startpage search providers.
 - Android App Links for HTTP/HTTPS and safe handoff of external schemes to installed apps.
-- Downloads stream the authorized response body into Android Downloads, preserving authenticated and POST downloads.
+- Downloads preserve Gecko-authorized authenticated and POST responses. Images, audio, and video are saved into a private on-device Media library with category filters, offline open, sharing, and confirmed deletion; other downloads remain in Android Downloads.
 - Light, dark, and system appearance; page text scaling from 85% to 150%.
 - Local bookmarks/history, selective history removal, and separate history-only versus all-data clearing.
 - Configurable tracking protection alongside restricted tracking cookies and Global Privacy Control.
@@ -52,9 +52,9 @@ Primary references: [Chrome Android New Tab page](https://support.google.com/chr
 
 ## Browser engine and privacy
 
-Osmium embeds **Mozilla GeckoView** as its web engine. GeckoView's built-in tracking protection is not equivalent to filter lists or protections in other browsers. Reader mode uses GeckoView's page-extraction metadata and is offered only for pages GeckoView marks readable. Downloads consume Gecko's authorized response stream and save through MediaStore on Android 10+ or app-specific external storage on Android 9; Osmium does not yet save full web pages for offline reading. Osmium does not include extensions, private tabs, or per-site permission controls.
+Osmium embeds **Mozilla GeckoView** as its web engine. GeckoView's built-in tracking protection is not equivalent to filter lists or protections in other browsers. Reader mode uses GeckoView's page-extraction metadata and is offered only for pages GeckoView marks readable. Media downloads consume Gecko's authorized response stream and remain in Osmium's app-specific storage on this device; other downloads save through MediaStore on Android 10+ or app-specific external storage on Android 9. Osmium does not yet save full web pages for offline reading. Osmium does not include extensions, private tabs, or per-site permission controls.
 
-Search queries are sent to the selected provider; recognized local `!bang` shortcuts route the query directly to the named destination instead. Tab groups and saved browser data stay on this device and are not synced. Websites receive the requests needed to load pages. Bare localhost and private IP addresses default to HTTP for local and intranet pages; explicit URL schemes are preserved. HTTP pages are explicitly marked insecure. Location, camera, microphone, and other content permission requests are denied by default. Global Privacy Control asks sites not to sell or share browsing data, but sites choose whether to honor it.
+Search queries are sent to the selected provider; recognized local `!bang` shortcuts route the query directly to the named destination instead. Tab groups and saved browser data stay on this device and are not synced. Downloaded media is stored under Osmium's app-specific files, is available offline in the Media library, and can be opened or shared without requesting broad storage permissions. Websites receive the requests needed to load pages. Bare localhost and private IP addresses default to HTTP for local and intranet pages; explicit URL schemes are preserved. HTTP pages are explicitly marked insecure. Location, camera, microphone, and other content permission requests are denied by default. Global Privacy Control asks sites not to sell or share browsing data, but sites choose whether to honor it.
 
 ## Architecture
 

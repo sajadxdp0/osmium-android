@@ -74,6 +74,7 @@ internal fun MenuSheet(
         HorizontalDivider(Modifier.padding(vertical = 7.dp), color = MaterialTheme.colorScheme.outlineVariant)
         MenuRow(OsmiumIcons.Tabs, "Tabs", value = state.tabs.size.toString()) { dispatch("tabs", null) }
         MenuRow(OsmiumIcons.Bookmark, "Bookmarks") { dispatch("bookmarks", null) }
+        MenuRow(OsmiumIcons.Download, "Media", value = state.media.size.takeIf { it > 0 }?.toString()) { dispatch("media", null) }
         MenuRow(OsmiumIcons.History, "History") { dispatch("history", null) }
         MenuRow(OsmiumIcons.Settings, "Settings") { dispatch("settings", null) }
         MenuRow(OsmiumIcons.Shield, "Privacy") { dispatch("privacy", null) }

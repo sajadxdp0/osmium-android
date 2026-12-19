@@ -11,6 +11,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.content.FileProvider
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.runtime.mutableStateOf
@@ -59,6 +60,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         onBackPressedDispatcher.addCallback(this, exitFullScreenCallback)
         applySnapshot(nativeOnCreate(savedInstanceState))
+        refreshMediaLibrary()
         gecko.applyBrowserPreferences(uiState.trackingProtection, uiState.textSize, uiState.theme)
         gecko.setDesktopModeGecko(uiState.activeTabId, uiState.desktopMode)
         if (uiState.url.isNotBlank()) gecko.activate(uiState.activeTabId, uiState.url)
@@ -110,6 +112,21 @@ class MainActivity : ComponentActivity() {
         if (action == "reader_close") {
             uiState = uiState.copy(readerContent = null)
             return
+        }
+        when (action) {
+            "media" -> refreshMediaLibrary()
+            "media_open" -> {
+                openStoredMedia(payload, share = false)
+                return
+            }
+            "media_share" -> {
+                openStoredMedia(payload, share = true)
+                return
+            }
+            "media_delete" -> {
+                deleteStoredMedia(payload)
+                return
+            }
         }
         if (action == "navigate" || action == "back" || action == "forward" ||
             action == "reload" || action == "open_link"
@@ -184,6 +201,7 @@ class MainActivity : ComponentActivity() {
             findTotal = root.optInt("findTotal", current.findTotal),
             checkingUpdates = root.optBoolean("checkingUpdates", current.checkingUpdates),
             readerContent = readerContent,
+            media = current.media,
         )
     }
 
@@ -287,6 +305,65 @@ class MainActivity : ComponentActivity() {
                 return@runOnUiThread
             }
             uiState = uiState.copy(readerContent = content)
+        }
+    }
+
+    fun onMediaSaved() = refreshMediaLibrary()
+
+    private fun refreshMediaLibrary() {
+        if (isFinishing || isDestroyed) return
+        lifecycleScope.launch {
+            val media = withContext(Dispatchers.IO) {
+                MediaStorage.list(MediaStorage.root(this@MainActivity))
+            }
+            if (!isFinishing && !isDestroyed) {
+                uiState = uiState.copy(media = media.map { item ->
+                    OsmiumMedia(item.id, item.name, item.mimeType, item.kind, item.sizeBytes, item.modifiedAt)
+                })
+            }
+        }
+    }
+
+    private fun deleteStoredMedia(id: String?) {
+        if (id.isNullOrBlank()) return
+        lifecycleScope.launch {
+            val deleted = withContext(Dispatchers.IO) {
+                MediaStorage.delete(MediaStorage.root(this@MainActivity), id)
+            }
+            refreshMediaLibrary()
+            showToast(if (deleted) "Media removed" else "Could not remove this media")
+        }
+    }
+
+    private fun openStoredMedia(id: String?, share: Boolean) {
+        val item = uiState.media.firstOrNull { it.id == id }
+        val file = id?.let { MediaStorage.resolve(MediaStorage.root(this), it) }
+        if (item == null || file == null) {
+            showToast("This media file is no longer available")
+            refreshMediaLibrary()
+            return
+        }
+        val uri = runCatching {
+            FileProvider.getUriForFile(this, "$packageName.files", file)
+        }.getOrNull() ?: run {
+            showToast("Could not open this media")
+            return
+        }
+        val intent = if (share) {
+            Intent(Intent.ACTION_SEND).apply {
+                type = item.mimeType
+                putExtra(Intent.EXTRA_STREAM, uri)
+                clipData = android.content.ClipData.newUri(contentResolver, item.name, uri)
+            }
+        } else {
+            Intent(Intent.ACTION_VIEW).setDataAndType(uri, item.mimeType)
+        }.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        try {
+            startActivity(Intent.createChooser(intent, if (share) "Share media" else "Open media"))
+        } catch (_: ActivityNotFoundException) {
+            showToast("No app can open this media")
+        } catch (_: SecurityException) {
+            showToast("This media cannot be opened safely")
         }
     }
 

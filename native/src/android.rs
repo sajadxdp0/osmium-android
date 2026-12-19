@@ -19,7 +19,7 @@ const PREF_SEARCH_ENGINE: &str = "search_engine";
 const PREF_TRACKING_PROTECTION: &str = "tracking_protection";
 const PREF_TEXT_SIZE: &str = "text_size";
 const PREF_THEME: &str = "theme";
-const VERSION: &str = "0.7.0";
+const VERSION: &str = "0.7.1";
 const PROJECT_REPOSITORY: &str = "https://github.com/sajadxdp0/osmium-android";
 const RELEASE_PREFIX: &str = "https://github.com/sajadxdp0/osmium-android/releases/";
 
@@ -29,6 +29,7 @@ enum Panel {
     Tabs,
     Bookmarks,
     History,
+    Media,
     Settings,
     About,
     Privacy,
@@ -41,6 +42,7 @@ impl Panel {
             Self::Tabs => "tabs",
             Self::Bookmarks => "bookmarks",
             Self::History => "history",
+            Self::Media => "media",
             Self::Settings => "settings",
             Self::About => "about",
             Self::Privacy => "privacy",
@@ -1113,6 +1115,7 @@ fn invoke_action<'local>(
         }
         "bookmarks" => app.open_panel(Panel::Bookmarks),
         "history" => app.open_panel(Panel::History),
+        "media" => app.open_panel(Panel::Media),
         "settings" => app.open_panel(Panel::Settings),
         "about" => {
             app.open_panel(Panel::About);

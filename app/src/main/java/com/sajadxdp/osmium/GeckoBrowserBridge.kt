@@ -484,22 +484,39 @@ internal class GeckoBrowserBridge(private val activity: MainActivity) {
             ?.takeIf { it.contains('/') && !it.any(Char::isISOControl) }
         val guessed = URLUtil.guessFileName(response.uri, disposition, mime)
         val name = DownloadFiles.sanitizeFilename(guessed)
-        val downloadType = mime ?: MimeTypeMap.getSingleton()
+        val extensionMime = MimeTypeMap.getSingleton()
             .getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
+        val downloadType = mime
+            ?.takeUnless { it.equals("application/octet-stream", ignoreCase = true) }
+            ?: extensionMime
+            ?: mime
             ?: "application/octet-stream"
         val body = response.body ?: run {
             activity.showToast("Download failed: response body is unavailable")
             return
         }
+        val mediaKind = MediaKind.fromMimeType(downloadType)
         val app = activity.application as OsmiumApplication
         val context = app.applicationContext
         app.launchDownload {
             val saved = try {
-                withContext(Dispatchers.IO) { writeDownload(context, body, name, downloadType) }
+                withContext(Dispatchers.IO) {
+                    if (mediaKind != null) {
+                        MediaStorage.save(context, name, downloadType, body) != null
+                    } else {
+                        writeDownload(context, body, name, downloadType)
+                    }
+                }
             } finally {
                 runCatching { body.close() }
             }
-            Toast.makeText(context, if (saved) "Downloaded $name" else "Could not download $name", Toast.LENGTH_SHORT).show()
+            if (saved && mediaKind != null) activity.onMediaSaved()
+            val message = when {
+                !saved -> "Could not download $name"
+                mediaKind != null -> "Saved $name to Media"
+                else -> "Downloaded $name"
+            }
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
         }
     }
 

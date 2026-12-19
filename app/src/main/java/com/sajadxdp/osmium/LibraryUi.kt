@@ -407,3 +407,124 @@ private fun EntryRow(
         }
     }
 }
+@Composable
+internal fun MediaPanel(media: List<OsmiumMedia>, dispatch: (String, String?) -> Unit) {
+    var selectedKind by remember { mutableStateOf<MediaKind?>(null) }
+    var pendingDelete by remember { mutableStateOf<OsmiumMedia?>(null) }
+    val filtered = remember(media, selectedKind) {
+        if (selectedKind == null) media else media.filter { it.kind == selectedKind }
+    }
+
+    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
+        PanelHeader(
+            "Media",
+            "${media.size} saved on this device",
+            onBack = { dispatch("close_panel", null) },
+        )
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            item {
+                FilterChip(
+                    selected = selectedKind == null,
+                    onClick = { selectedKind = null },
+                    label = { Text("All") },
+                )
+            }
+            items(MediaKind.entries) { kind ->
+                FilterChip(
+                    selected = selectedKind == kind,
+                    onClick = { selectedKind = kind },
+                    label = { Text(kind.label) },
+                )
+            }
+        }
+        Spacer(Modifier.padding(top = 8.dp))
+        if (filtered.isEmpty()) {
+            Box(Modifier.weight(1f)) {
+                EmptyState(
+                    OsmiumIcons.Download,
+                    if (media.isEmpty()) "No media saved yet" else "No ${selectedKind?.label?.lowercase()} saved",
+                    if (media.isEmpty()) {
+                        "Images, audio, and video downloaded from web pages appear here and stay available offline."
+                    } else {
+                        "Download media from a web page to keep it available here."
+                    },
+                )
+            }
+        } else {
+            LazyColumn(contentPadding = PaddingValues(bottom = 22.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                items(filtered, key = OsmiumMedia::id) { item ->
+                    MediaRow(
+                        item = item,
+                        onOpen = { dispatch("media_open", item.id) },
+                        onShare = { dispatch("media_share", item.id) },
+                        onDelete = { pendingDelete = item },
+                    )
+                }
+            }
+        }
+    }
+
+    pendingDelete?.let { item ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("Delete media?") },
+            text = { Text("“${item.name}” will be removed from this device.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingDelete = null
+                    dispatch("media_delete", item.id)
+                }) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun MediaRow(item: OsmiumMedia, onOpen: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit) {
+    var menuOpen by remember { mutableStateOf(false) }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpen)
+            .padding(start = 8.dp, end = 2.dp, top = 7.dp, bottom = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Surface(
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.size(48.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(OsmiumIcons.Download, item.kind.label, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(item.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                "${item.kind.label} · ${formatMediaSize(item.sizeBytes)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
+        Box {
+            IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(48.dp)) {
+                Icon(OsmiumIcons.Menu, "Actions for ${item.name}")
+            }
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                DropdownMenuItem(text = { Text("Open") }, leadingIcon = { Icon(OsmiumIcons.External, null) }, onClick = { menuOpen = false; onOpen() })
+                DropdownMenuItem(text = { Text("Share") }, leadingIcon = { Icon(OsmiumIcons.Share, null) }, onClick = { menuOpen = false; onShare() })
+                DropdownMenuItem(text = { Text("Delete") }, leadingIcon = { Icon(OsmiumIcons.Trash, null) }, onClick = { menuOpen = false; onDelete() })
+            }
+        }
+    }
+}
+
+private fun formatMediaSize(sizeBytes: Long): String = when {
+    sizeBytes < 1_024 -> "$sizeBytes B"
+    sizeBytes < 1_048_576 -> String.format("%.1f KB", sizeBytes / 1_024.0)
+    sizeBytes < 1_073_741_824 -> String.format("%.1f MB", sizeBytes / 1_048_576.0)
+    else -> String.format("%.1f GB", sizeBytes / 1_073_741_824.0)
+}
