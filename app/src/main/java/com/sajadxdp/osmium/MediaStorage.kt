@@ -31,6 +31,8 @@ internal data class StoredMedia(
 )
 
 internal object MediaStorage {
+    private const val METADATA_DIRECTORY = ".osmium-metadata"
+
     fun root(context: Context): File = File(context.getExternalFilesDir(null) ?: context.filesDir, "Osmium/media")
 
     fun save(context: Context, name: String, mimeType: String, body: InputStream): StoredMedia? =
@@ -42,9 +44,13 @@ internal object MediaStorage {
         val directory = File(root, kind.folder)
         if (!directory.isDirectory && !directory.mkdirs()) return null
         val file = DownloadFiles.create(directory, DownloadFiles.sanitizeFilename(name)) ?: return null
-        val metadata = File(file.path + ".mime")
+        val metadataDirectory = File(directory, METADATA_DIRECTORY)
+        val metadata = File(metadataDirectory, "${file.name}.mime")
         return try {
             body.use { input -> file.outputStream().use { output -> input.copyTo(output) } }
+            if (!metadataDirectory.isDirectory && !metadataDirectory.mkdirs()) {
+                error("Could not create media metadata directory")
+            }
             if (!metadata.createNewFile()) error("Could not create media metadata")
             metadata.writeText(normalizedMime, Charsets.UTF_8)
             StoredMedia(
@@ -65,12 +71,9 @@ internal object MediaStorage {
     fun list(root: File): List<StoredMedia> = MediaKind.entries
         .flatMap { kind ->
             File(root, kind.folder).listFiles().orEmpty().mapNotNull { file ->
-                if (!file.isFile || file.name.endsWith(".mime")) return@mapNotNull null
-                val metadata = File(file.path + ".mime")
-                if (!metadata.isFile) {
-                    file.delete()
-                    return@mapNotNull null
-                }
+                if (!file.isFile) return@mapNotNull null
+                // Downloads reserve their final name before streaming; a missing sidecar means not indexed yet.
+                val metadata = metadataFor(file) ?: return@mapNotNull null
                 val mimeType = runCatching { metadata.readText(Charsets.UTF_8).trim() }.getOrNull()
                     ?: return@mapNotNull null
                 if (MediaKind.fromMimeType(mimeType) != kind) return@mapNotNull null
@@ -94,14 +97,21 @@ internal object MediaStorage {
         if (name.isBlank() || name == "." || name == "..") return null
         val directory = File(root, kind.folder).canonicalFile
         val file = File(directory, name).canonicalFile
-        if (file.parentFile != directory || !file.isFile || !File(file.path + ".mime").isFile) return null
+        if (file.parentFile != directory || !file.isFile || metadataFor(file) == null) return null
         return file
     }
 
     fun delete(root: File, id: String): Boolean {
         val file = resolve(root, id) ?: return false
         val deleted = file.delete()
-        File(file.path + ".mime").delete()
+        metadataFor(file)?.delete()
         return deleted
+    }
+
+    private fun metadataFor(file: File): File? {
+        val current = File(File(file.parentFile, METADATA_DIRECTORY), "${file.name}.mime")
+        if (current.isFile) return current
+        val legacy = File(file.path + ".mime")
+        return legacy.takeIf { it.isFile }
     }
 }
