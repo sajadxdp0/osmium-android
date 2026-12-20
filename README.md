@@ -15,7 +15,10 @@
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/license-GPL--3.0-blue.svg" alt="GPL-3.0 license">
   </a>
-  <a href="https://github.com/sajadxdp0/osmium-android/releases/latest">Download APKs</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/sajadxdp0/osmium-android/releases/latest">Download latest APKs</a>
 </p>
 
 ## Screenshots
