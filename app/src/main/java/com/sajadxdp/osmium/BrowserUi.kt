@@ -6,7 +6,6 @@ import android.system.OsConstants
 import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -36,11 +35,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -58,6 +56,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -88,6 +87,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
@@ -124,7 +124,11 @@ internal fun BrowserContent(
     // There is one draft per editing session. Redirects, IME insets and posture changes must
     // never replace the draft or reset its selection/composition while the user is typing.
     val address = if (editing) {
-        rememberTextFieldState(initialText = state.url, initialSelection = TextRange(0, state.url.length))
+        // Programmatic select-all shouldn't open two floating handle windows while
+        // the IME is moving. The value-based field shows handles on touch selection.
+        rememberSaveable(stateSaver = TextFieldValue.Saver) {
+            mutableStateOf(TextFieldValue(state.url, TextRange(0, state.url.length)))
+        }
     } else null
     val cancel = {
         keyboard?.hide()
@@ -172,7 +176,7 @@ internal fun BrowserContent(
                 }
             }
             Box(contentAlignment = Alignment.Center) {
-                if (address != null) AddressSuggestions(address, state, dockOnTop, submit)
+                if (address != null) AddressSuggestions(address.value.text.trim(), state, dockOnTop, submit)
             }
         },
     ) { (controls, viewport, suggestions), constraints ->
@@ -306,7 +310,7 @@ private fun ReaderPage(title: String, url: String, content: String, close: () ->
 @Composable
 private fun AddressDock(
     state: OsmiumUiState,
-    address: TextFieldState?,
+    address: MutableState<TextFieldValue>?,
     openMenu: () -> Unit,
     openSiteInfo: () -> Unit,
     dispatch: (String, String?) -> Unit,
@@ -323,10 +327,6 @@ private fun AddressDock(
         if (editing) colors.surface else colors.surfaceContainerHigh,
         MaterialTheme.motionScheme.fastEffectsSpec(), label = "Address focus",
     )
-    val trailingSpace by animateDpAsState(
-        if (editing) 0.dp else 48.dp,
-        MaterialTheme.motionScheme.defaultSpatialSpec(), label = "Address expansion",
-    )
     Surface(color = colors.surfaceContainer) {
         Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = if (compact) 0.dp else 8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -342,7 +342,7 @@ private fun AddressDock(
                     modifier = Modifier.size(48.dp),
                 ) { Icon(OsmiumIcons.Back, if (editing) "Cancel editing" else "Back") }
                 Surface(
-                    modifier = Modifier.weight(1f).padding(end = trailingSpace.coerceAtLeast(0.dp)).heightIn(min = height),
+                    modifier = Modifier.weight(1f).padding(end = if (editing) 0.dp else 48.dp).heightIn(min = height),
                     shape = SearchBarDefaults.inputFieldShape,
                     color = fieldColor,
                     border = if (editing) BorderStroke(2.dp, colors.primary) else null,
@@ -406,7 +406,8 @@ private fun SiteInfoButton(secure: Boolean?, openSiteInfo: () -> Unit) {
 }
 
 @Composable
-private fun AddressEditor(address: TextFieldState, go: (String) -> Unit) {
+private fun AddressEditor(address: MutableState<TextFieldValue>, go: (String) -> Unit) {
+    var draft by address
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(address) {
@@ -414,19 +415,20 @@ private fun AddressEditor(address: TextFieldState, go: (String) -> Unit) {
     }
     Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         BasicTextField(
-            state = address,
+            value = draft,
+            onValueChange = { draft = it },
             modifier = Modifier.weight(1f).focusRequester(focusRequester)
                 .semantics { contentDescription = "Search or enter address" },
-            lineLimits = TextFieldLineLimits.SingleLine,
+            singleLine = true,
             textStyle = MaterialTheme.typography.bodyLarge.copy(
                 color = MaterialTheme.colorScheme.onSurface, textDirection = TextDirection.Ltr,
             ),
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-            onKeyboardAction = { go(address.text.toString()) },
-            decorator = { inner ->
+            keyboardActions = KeyboardActions(onGo = { go(draft.text) }),
+            decorationBox = { inner ->
                 Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
-                    if (address.text.isEmpty()) {
+                    if (draft.text.isEmpty()) {
                         Text(
                             "Search or enter address", style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -436,8 +438,8 @@ private fun AddressEditor(address: TextFieldState, go: (String) -> Unit) {
                 }
             },
         )
-        if (address.text.isNotEmpty()) {
-            IconButton(onClick = { address.setTextAndPlaceCursorAtEnd("") }, modifier = Modifier.size(48.dp)) {
+        if (draft.text.isNotEmpty()) {
+            IconButton(onClick = { draft = TextFieldValue() }, modifier = Modifier.size(48.dp)) {
                 Icon(OsmiumIcons.Close, "Clear address")
             }
         }
@@ -468,12 +470,11 @@ private val shortcut = Regex("(?:^|\\s)(!wiki|!w|!youtube|!yt|!github|!gh|!reddi
 
 @Composable
 private fun AddressSuggestions(
-    address: TextFieldState,
+    query: String,
     state: OsmiumUiState,
     dockOnTop: Boolean,
     submit: (String, String) -> Unit,
 ) {
-    val query = address.text.toString().trim()
     if (query.isEmpty()) return
     val direct = remember(query) { looksLikeAddress(query) }
     val bang = remember(query) { shortcut.find(query)?.groupValues?.get(1)?.takeUnless { it == query } }

@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -36,6 +37,7 @@ class MainActivity : ComponentActivity() {
     private var uiState by mutableStateOf(OsmiumUiState())
     private var fullScreen by mutableStateOf(false)
     private val checkingUpdates = AtomicBoolean(false)
+    private var mediaRefresh: Job? = null
     private val windowInsetsController by lazy {
         WindowInsetsControllerCompat(window, window.decorView)
     }
@@ -59,16 +61,20 @@ class MainActivity : ComponentActivity() {
             darkChrome(it.configuration)
         }
         enableEdgeToEdge(bars, bars)
-        refreshMediaLibrary()
         gecko.applyBrowserPreferences(
             uiState.trackingProtection,
             uiState.textSize,
             uiState.theme,
             uiState.fullAccessibilityTree,
         )
-        gecko.setDesktopModeGecko(uiState.activeTabId, uiState.desktopMode)
-        if (uiState.url.isNotBlank()) gecko.activate(uiState.activeTabId, uiState.url)
+        // An incoming link may open a new tab. Don't also load the previous page
+        // in the background; its session can be restored when the user selects it.
+        val restored = uiState
         if (savedInstanceState == null) handleViewIntent(intent)
+        if (restored.activeTabId == uiState.activeTabId && restored.url.isNotBlank()) {
+            gecko.setDesktopModeGecko(restored.activeTabId, restored.desktopMode)
+            gecko.activate(restored.activeTabId, restored.url)
+        }
         setContent {
             OsmiumApp(
                 state = uiState,
@@ -120,7 +126,7 @@ class MainActivity : ComponentActivity() {
         }
         val navigation = uiState.navigation
         navigation.navigate(action)?.let { next ->
-            if (next.panel == "media" && !navigation.inLibrary) refreshMediaLibrary()
+            if (next.panel == "media" && navigation.panel != "media") refreshMediaLibrary()
             uiState = uiState.copy(navigation = next)
             return
         }
@@ -330,19 +336,20 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    fun onMediaSaved() = refreshMediaLibrary()
+    fun onMediaSaved() {
+        if (uiState.panel == "media") refreshMediaLibrary()
+    }
 
     private fun refreshMediaLibrary() {
         if (isFinishing || isDestroyed) return
-        lifecycleScope.launch {
+        mediaRefresh?.cancel()
+        mediaRefresh = lifecycleScope.launch {
             val media = withContext(Dispatchers.IO) {
-                MediaStorage.list(MediaStorage.root(this@MainActivity))
-            }
-            if (!isFinishing && !isDestroyed) {
-                uiState = uiState.copy(media = media.map { item ->
+                MediaStorage.list(MediaStorage.root(this@MainActivity)).map { item ->
                     OsmiumMedia(item.id, item.name, item.mimeType, item.kind, item.sizeBytes, item.modifiedAt)
-                })
+                }
             }
+            uiState = uiState.copy(media = media)
         }
     }
 

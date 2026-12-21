@@ -29,7 +29,16 @@ import org.mozilla.geckoview.WebResponse
 
 /** Narrow JNI boundary for GeckoView's Java-only Android View and session API. */
 internal class GeckoBrowserBridge(private val activity: MainActivity) {
-    private val runtime get() = (activity.application as OsmiumApplication).runtime
+    private var textSize = 1f
+    private var colorScheme = GeckoRuntimeSettings.COLOR_SCHEME_SYSTEM
+    // A blank start page, Library and Settings don't need to start the engine.
+    private val engine = lazy(LazyThreadSafetyMode.NONE) {
+        (activity.application as OsmiumApplication).runtime.also {
+            it.settings.setFontSizeFactor(textSize)
+            it.settings.setPreferredColorScheme(colorScheme)
+        }
+    }
+    private val runtime by engine
     private val sessions = LinkedHashMap<String, GeckoSession>()
     private val views = LinkedHashMap<String, GeckoView>()
     private val loadProgress = mutableMapOf<String, MutableIntState>()
@@ -61,6 +70,9 @@ internal class GeckoBrowserBridge(private val activity: MainActivity) {
 
     fun view(tabId: String): GeckoView {
         views[tabId]?.let { return it }
+        // A session owns page history, not its SurfaceView. Don't hold a detached
+        // view tree per background tab, but reuse the live one after panel visits.
+        discardDetachedViews()
         val session = sessions[tabId]?.takeIf { it.isOpen } ?: reopenSession(tabId)
         val view = GeckoView(activity).apply { setSession(session) }
         views[tabId] = view
@@ -186,14 +198,12 @@ internal class GeckoBrowserBridge(private val activity: MainActivity) {
         }
         activeId = tabId
         if (tabId == null) return
-        val existing = sessions[tabId]
-        val session = existing ?: if (!url.isNullOrBlank()) {
-            createSession(tabId)
-        } else {
-            null
+        val existing = sessions[tabId]?.takeIf { it.isOpen }
+        if (existing != null) {
+            if (previous != tabId) existing.apply { setActive(true); setFocused(true) }
+        } else if (!url.isNullOrBlank()) {
+            navigate(tabId, url)
         }
-        session?.takeIf { it.isOpen }?.apply { setActive(true); setFocused(true) }
-        if (existing == null && !url.isNullOrBlank()) navigate(tabId, url)
     }
 
     fun goBack(tabId: String) { runCatching { sessions[tabId]?.goBack() } }
@@ -283,16 +293,17 @@ internal class GeckoBrowserBridge(private val activity: MainActivity) {
 
     fun setTextSizeGecko(factor: Float) {
         if (!factor.isFinite()) return
-        runCatching { runtime.settings.setFontSizeFactor(factor.coerceIn(0.75f, 2f)) }
+        textSize = factor.coerceIn(0.75f, 2f)
+        if (engine.isInitialized()) runtime.settings.setFontSizeFactor(textSize)
     }
 
     fun setWebThemeGecko(theme: String) {
-        val scheme = when (theme.lowercase()) {
+        colorScheme = when (theme.lowercase()) {
             "light" -> GeckoRuntimeSettings.COLOR_SCHEME_LIGHT
             "dark" -> GeckoRuntimeSettings.COLOR_SCHEME_DARK
             else -> GeckoRuntimeSettings.COLOR_SCHEME_SYSTEM
         }
-        runCatching { runtime.settings.setPreferredColorScheme(scheme) }
+        if (engine.isInitialized()) runtime.settings.setPreferredColorScheme(colorScheme)
     }
 
     fun applyBrowserPreferences(
@@ -412,18 +423,22 @@ internal class GeckoBrowserBridge(private val activity: MainActivity) {
         })
         session.setContentDelegate(object : GeckoSession.ContentDelegate {
             override fun onTitleChange(session: GeckoSession, title: String?) {
+                if (sessions[tabId] !== session) return
                 activity.onPageEvent(tabId, RustBrowserCore.PAGE_TITLE, title, 0, false)
             }
 
             override fun onCloseRequest(session: GeckoSession) {
+                if (sessions[tabId] !== session) return
                 activity.onPageEvent(tabId, RustBrowserCore.PAGE_CLOSE, null, 0, false)
             }
 
             override fun onFirstComposite(session: GeckoSession) {
+                if (sessions[tabId] !== session) return
                 activity.onPageEvent(tabId, RustBrowserCore.PAGE_FIRST_COMPOSITE, null, 0, true)
             }
 
             override fun onFirstContentfulPaint(session: GeckoSession) {
+                if (sessions[tabId] !== session) return
                 activity.onPageEvent(tabId, RustBrowserCore.PAGE_FIRST_COMPOSITE, null, 0, true)
             }
 
@@ -432,6 +447,7 @@ internal class GeckoBrowserBridge(private val activity: MainActivity) {
             }
 
             override fun onCrash(session: GeckoSession) {
+                if (sessions[tabId] !== session) return
                 activity.onPageEvent(
                     tabId,
                     RustBrowserCore.PAGE_CRASH,
@@ -442,6 +458,7 @@ internal class GeckoBrowserBridge(private val activity: MainActivity) {
             }
 
             override fun onKill(session: GeckoSession) {
+                if (sessions[tabId] !== session) return
                 activity.onPageEvent(
                     tabId,
                     RustBrowserCore.PAGE_CRASH,
@@ -460,6 +477,7 @@ internal class GeckoBrowserBridge(private val activity: MainActivity) {
                 session: GeckoSession,
                 request: GeckoSession.NavigationDelegate.LoadRequest,
             ): GeckoResult<AllowOrDeny> {
+                if (sessions[tabId] !== session) return GeckoResult.deny()
                 val uri = runCatching { Uri.parse(request.uri) }.getOrNull()
                     ?: return GeckoResult.deny()
                 val scheme = uri.scheme?.lowercase().orEmpty()
@@ -492,10 +510,12 @@ internal class GeckoBrowserBridge(private val activity: MainActivity) {
             }
 
             override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) {
+                if (sessions[tabId] !== session) return
                 activity.onPageEvent(tabId, RustBrowserCore.PAGE_CAN_GO_BACK, null, 0, canGoBack)
             }
 
             override fun onCanGoForward(session: GeckoSession, canGoForward: Boolean) {
+                if (sessions[tabId] !== session) return
                 activity.onPageEvent(tabId, RustBrowserCore.PAGE_CAN_GO_FORWARD, null, 0, canGoForward)
             }
 
@@ -505,6 +525,7 @@ internal class GeckoBrowserBridge(private val activity: MainActivity) {
                 perms: List<GeckoSession.PermissionDelegate.ContentPermission>,
                 hasUserGesture: Boolean,
             ) {
+                if (sessions[tabId] !== session) return
                 rememberUrl(tabId, url)
                 activity.onPageEvent(tabId, RustBrowserCore.PAGE_LOCATION, url, 0, false)
             }

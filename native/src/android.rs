@@ -181,6 +181,8 @@ impl NativeApp {
         self.reset_finder();
     }
 
+    // True only when persisted data changed. Loading, errors and paint are
+    // reflected in the UI but never stored in SharedPreferences.
     fn apply_page_event_state(&mut self, event: &PageEvent) -> bool {
         let Some(index) = self
             .browser
@@ -191,37 +193,36 @@ impl NativeApp {
             return false;
         };
         match event.kind {
-            1 => {
+            1 | 7 => {
                 let tab = &mut self.browser.tabs[index];
-                if let Some(url) = event.value.as_deref() {
-                    if url != "about:blank" || tab.url.is_empty() {
-                        tab.url.clear();
-                        tab.url.push_str(url);
+                let new_url = event.value.as_ref().filter(|url| {
+                    **url != tab.url && (url.as_str() != "about:blank" || tab.url.is_empty())
+                });
+                if let Some(url) = new_url {
+                    tab.url.clone_from(url);
+                }
+                if event.kind == 1 {
+                    tab.loading = true;
+                    tab.reset_page_state();
+                    if event.tab_id == self.browser.active_id {
+                        self.reset_finder();
                     }
                 }
-                tab.loading = true;
-                tab.reset_page_state();
-                if event.tab_id == self.browser.active_id {
-                    self.reset_finder();
-                }
-                true
+                new_url.is_some()
             }
             3 => {
                 self.browser.tabs[index].loading = false;
                 if event.flag {
                     self.browser.record_visit(&event.tab_id);
                 }
-                true
+                event.flag
             }
             4 => {
-                if let Some(title) = event.value.as_deref() {
-                    self.browser.tabs[index].title.clear();
-                    self.browser.tabs[index].title.push_str(title);
-                    self.browser.update_saved_titles(&event.tab_id);
-                    true
-                } else {
-                    false
-                }
+                let Some(title) = &event.value else {
+                    return false;
+                };
+                self.browser.tabs[index].title.clone_from(title);
+                self.browser.update_saved_titles(&event.tab_id)
             }
             5 => {
                 self.browser.tabs[index].can_go_back = event.flag;
@@ -230,19 +231,6 @@ impl NativeApp {
             6 => {
                 self.browser.tabs[index].can_go_forward = event.flag;
                 false
-            }
-            7 => {
-                let Some(url) = event.value.as_deref() else {
-                    return false;
-                };
-                let tab = &mut self.browser.tabs[index];
-                if url != "about:blank" || tab.url.is_empty() {
-                    tab.url.clear();
-                    tab.url.push_str(url);
-                    true
-                } else {
-                    false
-                }
             }
             9 => {
                 self.browser.tabs[index].loading = false;
@@ -643,7 +631,14 @@ struct TabSnapshot<'a> {
     loading: bool,
 }
 
-fn snapshot(app: &mut NativeApp, include_collections: bool) -> String {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Collections {
+    None,
+    Tabs,
+    All,
+}
+
+fn snapshot(app: &mut NativeApp, collections: Collections) -> String {
     let bookmarked = app.current_is_bookmarked();
     let current = app.browser.current();
     let engine = SEARCH_ENGINES[app.browser.search_engine];
@@ -676,7 +671,7 @@ fn snapshot(app: &mut NativeApp, include_collections: bool) -> String {
         search_engine: engine.name,
         update_status: &app.update_status,
         version: &app.version,
-        tabs: include_collections.then(|| {
+        tabs: (collections != Collections::None).then(|| {
             app.browser
                 .tabs
                 .iter()
@@ -695,8 +690,8 @@ fn snapshot(app: &mut NativeApp, include_collections: bool) -> String {
                 })
                 .collect()
         }),
-        bookmarks: include_collections.then_some(app.browser.bookmarks.as_slice()),
-        history: include_collections.then_some(app.browser.history.as_slice()),
+        bookmarks: (collections == Collections::All).then_some(app.browser.bookmarks.as_slice()),
+        history: (collections == Collections::All).then_some(app.browser.history.as_slice()),
     };
     serde_json::to_string(&value).unwrap_or_else(|_| "{}".to_owned())
 }
@@ -710,6 +705,8 @@ fn configure_gecko_tab(
         return Ok(());
     };
     let id = java_string(env, &tab.id)?;
+    // Global settings are applied on startup and on preference changes, not
+    // on every navigation (which would update all open Gecko sessions).
     call_void(
         env,
         activity,
@@ -719,37 +716,6 @@ fn configure_gecko_tab(
             JValue::Object(id.as_ref()),
             JValue::Bool(tab.desktop_mode as jboolean),
         ],
-    )?;
-    call_void(
-        env,
-        activity,
-        "setTrackingProtectionGecko",
-        "(Z)V",
-        &[JValue::Bool(
-            app.preferences.tracking_protection as jboolean,
-        )],
-    )?;
-    call_void(
-        env,
-        activity,
-        "setFullAccessibilityTreeGecko",
-        "(Z)V",
-        &[JValue::Bool(
-            app.preferences.full_accessibility_tree as jboolean,
-        )],
-    )?;
-    call_void(
-        env,
-        activity,
-        "setTextSizeGecko",
-        "(F)V",
-        &[JValue::Float(app.preferences.text_size as jfloat)],
-    )?;
-    call_string_method(
-        env,
-        activity,
-        "setWebThemeGecko",
-        app.preferences.theme.as_str(),
     )
 }
 
@@ -815,10 +781,11 @@ fn close_tab<'local>(
     }
     call_string_method(env, activity, "closeGeckoTab", id)?;
     if app.close_tab(id) {
-        configure_gecko_tab(env, activity, app)?;
-        let active = app.browser.active_id.clone();
-        let url = app.browser.current().map_or("", |tab| tab.url.as_str());
-        ensure_gecko_tab(env, activity, &active, url)?;
+        if was_active {
+            configure_gecko_tab(env, activity, app)?;
+            let url = app.browser.current().map_or("", |tab| tab.url.as_str());
+            ensure_gecko_tab(env, activity, &app.browser.active_id, url)?;
+        }
         persist(env, activity, app)?;
     }
     Ok(())
@@ -877,7 +844,7 @@ fn invoke_action<'local>(
                 if app.find.is_active() {
                     clear_gecko_finder(env, activity, &tab.id)?;
                 }
-                call_string_method(env, activity, "stopGecko", &tab.id)?;
+                call_string_method(env, activity, "closeGeckoTab", &tab.id)?;
                 app.go_home();
                 persist(env, activity, app)?;
             } else if app.browser.tabs.len() > 1 {
@@ -897,7 +864,9 @@ fn invoke_action<'local>(
             if app.find.is_active() {
                 clear_gecko_finder(env, activity, &id)?;
             }
-            call_string_method(env, activity, "stopGecko", &id)?;
+            // The start page has no web history. Stopping a load leaves the old
+            // document alive and lets Back resurrect it after the next navigation.
+            call_string_method(env, activity, "closeGeckoTab", &id)?;
             app.go_home();
             persist(env, activity, app)?;
         }
@@ -955,7 +924,7 @@ fn invoke_action<'local>(
                 if had_finder {
                     clear_gecko_finder(env, activity, &previous)?;
                 }
-                if app.select_tab(id) {
+                if previous != id && app.select_tab(id) {
                     configure_gecko_tab(env, activity, app)?;
                     let url = app.browser.current().map_or("", |tab| tab.url.as_str());
                     ensure_gecko_tab(env, activity, id, url)?;
@@ -1327,7 +1296,7 @@ fn result_string<'local>(env: &mut JNIEnv<'local>, value: String) -> JString<'lo
 fn app_result<'local>(
     env: &mut JNIEnv<'local>,
     activity: &JObject<'local>,
-    include_collections: bool,
+    collections: Collections,
     run: impl FnOnce(&mut JNIEnv<'local>, &JObject<'local>, &mut NativeApp) -> JniResult<()>,
 ) -> JString<'local> {
     let state = catch_unwind(AssertUnwindSafe(|| unsafe {
@@ -1337,7 +1306,7 @@ fn app_result<'local>(
         if let Err(error) = run(env, activity, app) {
             eprintln!("Osmium bridge error: {error}");
         }
-        snapshot(app, include_collections)
+        snapshot(app, collections)
     }))
     .unwrap_or_else(|_| "{}".to_owned());
     result_string(env, state)
@@ -1359,7 +1328,7 @@ pub extern "system" fn Java_com_sajadxdp_osmium_MainActivity_nativeOnCreate<'loc
     }
     let state = catch_unwind(AssertUnwindSafe(|| unsafe {
         app_mut(&mut env, &activity)
-            .map(|app| snapshot(app, true))
+            .map(|app| snapshot(app, Collections::All))
             .unwrap_or_else(|| "{}".to_owned())
     }))
     .unwrap_or_else(|_| "{}".to_owned());
@@ -1413,20 +1382,28 @@ pub extern "system" fn Java_com_sajadxdp_osmium_MainActivity_nativeOnAction<'loc
 ) -> JString<'local> {
     let action = read_optional_string(&mut env, action).unwrap_or_default();
     let payload = read_optional_string(&mut env, payload);
-    let include_collections = !matches!(
-        action.as_str(),
-        "find" | "find_query" | "find_next" | "find_close"
-    );
+    let collections = match action.as_str() {
+        "toggle_bookmark" | "remove_bookmark" | "remove_history" | "clear_history"
+        | "clear_data" => Collections::All,
+        "navigate" | "open_entry" | "search" | "back" | "system_back" | "home" | "new_tab"
+        | "select_tab" | "close_tab" | "close_all_tabs" | "set_tab_group" | "desktop_mode"
+        | "open_link" | "open_link_new_tab" => Collections::Tabs,
+        _ => Collections::None,
+    };
     app_result(
         &mut env,
         &activity,
-        include_collections,
+        collections,
         move |env, activity, app| invoke_action(env, activity, app, &action, payload.as_deref()),
     )
 }
 
-fn event_includes_collections(kind: i32) -> bool {
-    !matches!(kind, 5 | 6 | 9 | 10 | 11 | 12)
+fn event_collections(kind: i32) -> Collections {
+    match kind {
+        3 | 4 => Collections::All, // Visits and late titles can update the Library.
+        1 | 7 | 8 | 9 | 12 => Collections::Tabs,
+        _ => Collections::None,
+    }
 }
 
 #[no_mangle]
@@ -1441,11 +1418,10 @@ pub extern "system" fn Java_com_sajadxdp_osmium_MainActivity_nativeOnPageEvent<'
 ) -> JString<'local> {
     let tab_id = read_optional_string(&mut env, tab_id).unwrap_or_default();
     let value = read_optional_string(&mut env, value);
-    let include_collections = event_includes_collections(event);
     app_result(
         &mut env,
         &activity,
-        include_collections,
+        event_collections(event),
         move |env, activity, app| {
             page_event(
                 env,
@@ -1469,23 +1445,28 @@ pub extern "system" fn Java_com_sajadxdp_osmium_MainActivity_nativeOnClearDataCo
     activity: JObject<'local>,
     success: jboolean,
 ) -> JString<'local> {
-    app_result(&mut env, &activity, true, move |env, activity, app| {
-        app.browser.clear_history();
-        app.reset_finder();
-        configure_gecko_tab(env, activity, app)?;
-        call_string_method(env, activity, "activateGeckoTab", &app.browser.active_id)?;
-        call_string_method(
-            env,
-            activity,
-            "showToast",
-            if success != 0 {
-                "Browsing data cleared"
-            } else {
-                "Could not clear all site data"
-            },
-        )?;
-        persist(env, activity, app)
-    })
+    app_result(
+        &mut env,
+        &activity,
+        Collections::All,
+        move |env, activity, app| {
+            app.browser.clear_history();
+            app.reset_finder();
+            configure_gecko_tab(env, activity, app)?;
+            call_string_method(env, activity, "activateGeckoTab", &app.browser.active_id)?;
+            call_string_method(
+                env,
+                activity,
+                "showToast",
+                if success != 0 {
+                    "Browsing data cleared"
+                } else {
+                    "Could not clear all site data"
+                },
+            )?;
+            persist(env, activity, app)
+        },
+    )
 }
 
 #[no_mangle]
@@ -1499,15 +1480,20 @@ pub extern "system" fn Java_com_sajadxdp_osmium_MainActivity_nativeOnUpdateResul
     let tag = read_optional_string(&mut env, tag);
     let url = read_optional_string(&mut env, url);
     let error = read_optional_string(&mut env, error);
-    app_result(&mut env, &activity, true, move |_env, _activity, app| {
-        update_result(app, tag, url, error);
-        Ok(())
-    })
+    app_result(
+        &mut env,
+        &activity,
+        Collections::None,
+        move |_env, _activity, app| {
+            update_result(app, tag, url, error);
+            Ok(())
+        },
+    )
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{compare_versions, event_includes_collections, snapshot, NativeApp, PageEvent};
+    use super::{compare_versions, event_collections, snapshot, Collections, NativeApp, PageEvent};
     use crate::browser::{BrowserState, Entry, Preferences};
     use std::cmp::Ordering;
 
@@ -1658,7 +1644,8 @@ mod tests {
         show_finder(&mut app);
         app.checking_updates = true;
 
-        let full: serde_json::Value = serde_json::from_str(&snapshot(&mut app, true)).unwrap();
+        let full: serde_json::Value =
+            serde_json::from_str(&snapshot(&mut app, Collections::All)).unwrap();
         assert!(full["tabs"].is_array());
         assert!(full["bookmarks"].is_array());
         assert!(full["history"].is_array());
@@ -1671,7 +1658,8 @@ mod tests {
         assert_eq!(full["theme"], "light");
         assert_eq!(full["checkingUpdates"], true);
 
-        let minimal: serde_json::Value = serde_json::from_str(&snapshot(&mut app, false)).unwrap();
+        let minimal: serde_json::Value =
+            serde_json::from_str(&snapshot(&mut app, Collections::None)).unwrap();
         for collection in ["tabs", "bookmarks", "history"] {
             assert!(minimal.get(collection).is_none());
         }
@@ -1701,11 +1689,27 @@ mod tests {
         ] {
             assert!(minimal.get(scalar).is_some(), "{scalar}");
         }
-        for kind in [5, 6, 9, 10, 11, 12] {
-            assert!(!event_includes_collections(kind));
-        }
-        for kind in [1, 3, 4, 7, 8] {
-            assert!(event_includes_collections(kind));
+    }
+
+    #[test]
+    fn repeated_locations_skip_writes_and_failed_loads_stop_tab_spinners() {
+        let mut app = test_app(&["https://one.test"]);
+        let mut location = event(7, Some("https://one.test"), 0, false);
+        location.tab_id.clone_from(&app.browser.active_id);
+        assert!(!app.apply_page_event_state(&location));
+        location.value = Some("https://two.test".into());
+        assert!(app.apply_page_event_state(&location));
+        assert_eq!(app.browser.current().unwrap().url, "https://two.test");
+        for kind in [9, 12] {
+            app.browser.tabs[0].loading = true;
+            let mut failed = event(kind, Some("Stopped"), 0, false);
+            failed.tab_id.clone_from(&app.browser.active_id);
+            app.apply_page_event_state(&failed);
+            let delta: serde_json::Value =
+                serde_json::from_str(&snapshot(&mut app, event_collections(kind))).unwrap();
+            assert_eq!(delta["tabs"][0]["loading"], false);
+            assert!(delta.get("history").is_none());
+            assert!(delta.get("bookmarks").is_none());
         }
     }
 
@@ -1713,7 +1717,8 @@ mod tests {
     fn bookmark_status_cache_tracks_current_page_and_mutations() {
         let mut app = test_app(&["https://one.test", "https://two.test"]);
         let bookmarked = |app: &mut NativeApp| {
-            let snapshot: serde_json::Value = serde_json::from_str(&snapshot(app, false)).unwrap();
+            let snapshot: serde_json::Value =
+                serde_json::from_str(&snapshot(app, Collections::None)).unwrap();
             snapshot["bookmarked"].as_bool().unwrap()
         };
 
@@ -1757,7 +1762,8 @@ mod tests {
         let release = format!("{}tag/v1.2.3", super::RELEASE_PREFIX);
         super::update_result(&mut app, Some("v1.2.3".into()), Some(release), None);
 
-        let state: serde_json::Value = serde_json::from_str(&snapshot(&mut app, false)).unwrap();
+        let state: serde_json::Value =
+            serde_json::from_str(&snapshot(&mut app, Collections::None)).unwrap();
         assert_eq!(state["version"], "1.2.3");
         assert_eq!(state["updateStatus"], "You’re up to date · 1.2.3.");
         assert!(app.release_url.is_none());

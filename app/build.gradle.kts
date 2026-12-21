@@ -48,8 +48,8 @@ android {
         applicationId = "computer.helium.mobile"
         minSdk = 28
         targetSdk = 37
-        versionCode = 18
-        versionName = "0.8.0"
+        versionCode = 19
+        versionName = "0.8.1"
     }
     splits {
         abi {
@@ -78,6 +78,8 @@ android {
             applicationIdSuffix = ".dev"
         }
         getByName("release") {
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (signingKeystore != null) {
                 signingConfig = signingConfigs.getByName("release")
             }
