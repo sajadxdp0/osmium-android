@@ -23,19 +23,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.material3.Icon
-import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.material3.IconButton
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -45,6 +43,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -70,7 +69,7 @@ internal fun SiteGlyph(label: String, url: String, size: Int = 44) {
     Surface(
         shape = CircleShape,
         color = MaterialTheme.colorScheme.primaryContainer,
-        modifier = Modifier.size(size.dp),
+        modifier = Modifier.size(size.dp).clearAndSetSemantics {},
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(
@@ -85,8 +84,7 @@ internal fun SiteGlyph(label: String, url: String, size: Int = 44) {
 
 @Composable
 internal fun OsmiumSearchField(
-    value: String,
-    onValueChange: (String) -> Unit,
+    state: TextFieldState,
     placeholder: String,
     modifier: Modifier = Modifier,
     leadingIcon: ImageVector? = null,
@@ -95,20 +93,13 @@ internal fun OsmiumSearchField(
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
-    val textState = rememberTextFieldState(value)
-    LaunchedEffect(textState) {
-        snapshotFlow { textState.text.toString() }.collect { onValueChange(it) }
-    }
-    LaunchedEffect(value) {
-        if (textState.text.toString() != value) textState.setTextAndPlaceCursorAtEnd(value)
-    }
     Surface(
-        modifier = modifier.fillMaxWidth().heightIn(min = 52.dp),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = modifier.fillMaxWidth().heightIn(min = 56.dp),
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp),
+            modifier = Modifier.padding(start = 16.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (leadingIcon != null) {
@@ -121,8 +112,8 @@ internal fun OsmiumSearchField(
                 Spacer(Modifier.width(10.dp))
             }
             BasicTextField(
-                state = textState,
-                modifier = Modifier.weight(1f).then(
+                state = state,
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).then(
                     if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier,
                 ).semantics { this.contentDescription = description },
                 lineLimits = TextFieldLineLimits.SingleLine,
@@ -137,20 +128,23 @@ internal fun OsmiumSearchField(
                     focusManager.clearFocus()
                 },
                 decorator = { inner ->
-                    Box {
-                        if (textState.text.isEmpty()) {
+                    Box(contentAlignment = Alignment.CenterStart) {
+                        if (state.text.isEmpty()) {
                             Text(
                                 placeholder,
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.clearAndSetSemantics {},
                             )
                         }
                         inner()
                     }
                 },
             )
-            if (value.isNotEmpty()) {
-                IconButton(onClick = { onValueChange("") }, modifier = Modifier.size(48.dp)) {
+            if (state.text.isNotEmpty()) {
+                IconButton(onClick = { state.setTextAndPlaceCursorAtEnd("") }, modifier = Modifier.size(48.dp)) {
                     Icon(OsmiumIcons.Close, "Clear search", modifier = Modifier.size(18.dp))
                 }
             }
@@ -166,7 +160,7 @@ internal fun PanelHeader(
     trailing: @Composable () -> Unit = {},
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 14.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
@@ -176,17 +170,12 @@ internal fun PanelHeader(
         Column(Modifier.weight(1f).semantics { heading() }) {
             Text(
                 title,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleLargeEmphasized,
             )
             Text(
                 subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
             )
         }
         trailing()
@@ -216,29 +205,27 @@ internal fun SettingTile(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 64.dp)
-            .clip(RoundedCornerShape(22.dp))
+            .clip(MaterialTheme.shapes.medium)
             .then(
                 if (onClick != null) Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)
                 else Modifier,
             )
             .background(MaterialTheme.colorScheme.surfaceContainer)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.size(42.dp)) {
+        Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surface, modifier = Modifier.size(40.dp)) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
             }
         }
-        Spacer(Modifier.width(13.dp))
+        Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(title, style = MaterialTheme.typography.bodyLargeEmphasized)
             Text(
                 detail,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
             )
         }
         if (onClick != null) Icon(OsmiumIcons.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
@@ -255,23 +242,22 @@ internal fun SettingSwitch(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 68.dp)
-            .clip(RoundedCornerShape(22.dp))
+            .heightIn(min = 64.dp)
+            .clip(MaterialTheme.shapes.medium)
             .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
             .background(MaterialTheme.colorScheme.surfaceContainer)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(title, style = MaterialTheme.typography.bodyLargeEmphasized)
             Text(
                 detail,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 3,
             )
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(8.dp))
         Switch(checked = checked, onCheckedChange = null)
     }
 }
@@ -286,10 +272,10 @@ internal fun ChoiceRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 52.dp)
+            .heightIn(min = 56.dp)
             .clip(RoundedCornerShape(16.dp))
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RadioButton(selected = selected, onClick = null)
@@ -313,16 +299,21 @@ internal fun EmptyState(
 ) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(
-            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(28.dp),
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
+            verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
         ) {
             Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = CircleShape, modifier = Modifier.size(76.dp)) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(icon, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(30.dp))
                 }
             }
-            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            Text(
+                title,
+                style = MaterialTheme.typography.titleLargeEmphasized,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.semantics { heading() },
+            )
             Text(
                 body,
                 style = MaterialTheme.typography.bodyMedium,

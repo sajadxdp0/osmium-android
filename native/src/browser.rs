@@ -12,7 +12,6 @@ pub struct Tab {
     pub url: String,
     pub title: String,
     pub loading: bool,
-    pub progress: u8,
     pub can_go_back: bool,
     pub can_go_forward: bool,
     pub error: String,
@@ -28,7 +27,6 @@ impl Tab {
             url,
             title: String::new(),
             loading: false,
-            progress: 0,
             can_go_back: false,
             can_go_forward: false,
             error: String::new(),
@@ -43,7 +41,6 @@ impl Tab {
         self.url.push_str(url);
         self.title.clear();
         self.loading = true;
-        self.progress = 0;
         self.reset_page_state();
     }
 
@@ -296,7 +293,6 @@ impl BrowserState {
             tab.url.clear();
             tab.title.clear();
             tab.loading = false;
-            tab.progress = 0;
             tab.can_go_back = false;
             tab.can_go_forward = false;
             tab.reset_page_state();

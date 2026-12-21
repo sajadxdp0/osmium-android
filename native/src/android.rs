@@ -5,7 +5,7 @@ use crate::browser::{
 use jni::objects::{JObject, JString, JValue};
 use jni::sys::{jboolean, jfloat, jint, jlong};
 use jni::{errors::Result as JniResult, JNIEnv};
-use serde_json::json;
+use serde::Serialize;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 const PREFS: &str = "helium_browser"; // Keep the existing store name so Osmium upgrades retain settings.
@@ -20,36 +20,8 @@ const PREF_TRACKING_PROTECTION: &str = "tracking_protection";
 const PREF_FULL_ACCESSIBILITY_TREE: &str = "full_accessibility_tree";
 const PREF_TEXT_SIZE: &str = "text_size";
 const PREF_THEME: &str = "theme";
-const VERSION: &str = "0.7.2";
 const PROJECT_REPOSITORY: &str = "https://github.com/sajadxdp0/osmium-android";
 const RELEASE_PREFIX: &str = "https://github.com/sajadxdp0/osmium-android/releases/";
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Panel {
-    Browser,
-    Tabs,
-    Bookmarks,
-    History,
-    Media,
-    Settings,
-    About,
-    Privacy,
-}
-
-impl Panel {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Browser => "browser",
-            Self::Tabs => "tabs",
-            Self::Bookmarks => "bookmarks",
-            Self::History => "history",
-            Self::Media => "media",
-            Self::Settings => "settings",
-            Self::About => "about",
-            Self::Privacy => "privacy",
-        }
-    }
-}
 
 #[derive(Clone, Debug, Default)]
 struct FindState {
@@ -72,7 +44,7 @@ impl FindState {
     }
 
     fn advance(&mut self, forward: bool) {
-        if self.total == 0 {
+        if self.total <= 0 {
             self.active = 0;
         } else if forward {
             self.active = if self.active < 1 || self.active >= self.total {
@@ -93,51 +65,69 @@ impl FindState {
 struct NativeApp {
     browser: BrowserState,
     preferences: Preferences,
+    version: String,
     find: FindState,
-    panel: Panel,
-    panel_history: Vec<Panel>,
     update_status: String,
     release_url: Option<String>,
     checking_updates: bool,
+    bookmark_status_cache: Option<(String, bool)>,
 }
 
 impl NativeApp {
-    fn new(browser: BrowserState, preferences: Preferences) -> Self {
+    fn new(browser: BrowserState, preferences: Preferences, version: String) -> Self {
         Self {
             browser,
             preferences,
+            version,
             find: FindState::default(),
-            panel: Panel::Browser,
-            panel_history: Vec::new(),
             update_status: String::new(),
             release_url: None,
             checking_updates: false,
+            bookmark_status_cache: None,
         }
     }
 
-    fn show_browser(&mut self) {
-        self.panel = Panel::Browser;
-        self.panel_history.clear();
-    }
-
-    fn open_panel(&mut self, panel: Panel) {
-        if self.panel != panel {
-            self.panel_history.push(self.panel);
-            self.panel = panel;
+    fn current_is_bookmarked(&mut self) -> bool {
+        let Some(url) = self.browser.current().map(|tab| tab.url.as_str()) else {
+            return false;
+        };
+        if let Some((cached_url, bookmarked)) = self.bookmark_status_cache.as_ref() {
+            if cached_url == url {
+                return *bookmarked;
+            }
         }
+        let bookmarked = self.browser.is_bookmarked(url);
+        self.bookmark_status_cache = Some((url.to_owned(), bookmarked));
+        bookmarked
     }
 
-    fn close_panel(&mut self) {
-        self.panel = self.panel_history.pop().unwrap_or(Panel::Browser);
+    fn toggle_bookmark(&mut self) -> BookmarkToggle {
+        let result = self.browser.toggle_bookmark();
+        if result != BookmarkToggle::Unavailable {
+            self.bookmark_status_cache = None;
+        }
+        result
+    }
+
+    fn remove_bookmark(&mut self, url: &str) -> bool {
+        let removed = self.browser.remove_bookmark(url);
+        if removed {
+            self.bookmark_status_cache = None;
+        }
+        removed
     }
 
     fn reset_finder(&mut self) {
         self.find = FindState::default();
     }
 
-    fn new_tab(&mut self) -> String {
+    fn new_tab(&mut self, group: Option<&str>) -> String {
         self.reset_finder();
-        self.browser.new_tab().id.clone()
+        let id = self.browser.new_tab().id.clone();
+        if group.is_some() {
+            self.browser.set_tab_group(&id, group);
+        }
+        id
     }
 
     fn select_tab(&mut self, id: &str) -> bool {
@@ -210,16 +200,11 @@ impl NativeApp {
                     }
                 }
                 tab.loading = true;
-                tab.progress = 0;
                 tab.reset_page_state();
                 if event.tab_id == self.browser.active_id {
                     self.reset_finder();
                 }
                 true
-            }
-            2 => {
-                self.browser.tabs[index].progress = event.number.clamp(0, 100) as u8;
-                false
             }
             3 => {
                 self.browser.tabs[index].loading = false;
@@ -535,7 +520,11 @@ fn persist<'local>(
     call_void(env, &editor, "apply", "()V", &[])
 }
 
-fn create_app<'local>(env: &mut JNIEnv<'local>, activity: &JObject<'local>) -> JniResult<()> {
+fn create_app<'local>(
+    env: &mut JNIEnv<'local>,
+    activity: &JObject<'local>,
+    version: String,
+) -> JniResult<()> {
     if env.get_field(activity, "nativeHandle", "J")?.j()? != 0 {
         return Ok(());
     }
@@ -585,7 +574,7 @@ fn create_app<'local>(env: &mut JNIEnv<'local>, activity: &JObject<'local>) -> J
         preference_float(env, &prefs, PREF_TEXT_SIZE, DEFAULT_TEXT_SIZE),
         &preference_string(env, &prefs, PREF_THEME, "system"),
     );
-    let pointer = Box::into_raw(Box::new(NativeApp::new(browser, preferences)));
+    let pointer = Box::into_raw(Box::new(NativeApp::new(browser, preferences, version)));
     if let Err(error) = env.set_field(
         activity,
         "nativeHandle",
@@ -609,63 +598,107 @@ unsafe fn app_mut<'a>(env: &mut JNIEnv<'_>, activity: &JObject<'_>) -> Option<&'
     pointer.as_mut()
 }
 
-fn snapshot(app: &NativeApp, include_collections: bool) -> String {
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Snapshot<'a> {
+    active_tab_id: &'a str,
+    url: &'a str,
+    title: &'a str,
+    loading: bool,
+    can_go_back: bool,
+    can_go_forward: bool,
+    error: &'a str,
+    rendered: bool,
+    desktop_mode: bool,
+    tracking_protection: bool,
+    full_accessibility_tree: bool,
+    text_size: f32,
+    theme: &'static str,
+    find_visible: bool,
+    find_query: &'a str,
+    find_active: i32,
+    find_total: i32,
+    checking_updates: bool,
+    bookmarked: bool,
+    search_engine: &'static str,
+    update_status: &'a str,
+    version: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tabs: Option<Vec<TabSnapshot<'a>>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bookmarks: Option<&'a [Entry]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    history: Option<&'a [Entry]>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TabSnapshot<'a> {
+    id: &'a str,
+    title: &'a str,
+    url: &'a str,
+    active: bool,
+    desktop_mode: bool,
+    group_name: &'a str,
+    loading: bool,
+}
+
+fn snapshot(app: &mut NativeApp, include_collections: bool) -> String {
+    let bookmarked = app.current_is_bookmarked();
     let current = app.browser.current();
-    let bookmarked = current.is_some_and(|tab| app.browser.is_bookmarked(&tab.url));
     let engine = SEARCH_ENGINES[app.browser.search_engine];
-    let mut value = json!({
-        "panel": app.panel.as_str(),
-        "activeTabId": app.browser.active_id,
-        "url": current.map_or("", |t| t.url.as_str()),
-        "title": current.map_or("", |t| if t.title.is_empty() { t.url.as_str() } else { t.title.as_str() }),
-        "loading": current.is_some_and(|t| t.loading),
-        "progress": current.map_or(0, |t| t.progress),
-        "canGoBack": current.is_some_and(|t| t.can_go_back),
-        "canGoForward": current.is_some_and(|t| t.can_go_forward),
-        "error": current.map_or("", |t| t.error.as_str()),
-        "rendered": current.is_some_and(|t| t.rendered),
-        "desktopMode": current.is_some_and(|t| t.desktop_mode),
-        "trackingProtection": app.preferences.tracking_protection,
-        "fullAccessibilityTree": app.preferences.full_accessibility_tree,
-        "textSize": app.preferences.text_size,
-        "theme": app.preferences.theme.as_str(),
-        "findVisible": app.find.visible,
-        "findQuery": app.find.query,
-        "findActive": app.find.active,
-        "findTotal": app.find.total,
-        "checkingUpdates": app.checking_updates,
-        "bookmarked": bookmarked,
-        "searchEngine": engine.name,
-        "updateStatus": app.update_status,
-        "version": VERSION
-    });
-    if include_collections {
-        let tabs = app
-            .browser
-            .tabs
-            .iter()
-            .map(|tab| {
-                json!({
-                    "id": tab.id,
-                    "title": if tab.title.is_empty() { &tab.url } else { &tab.title },
-                    "url": tab.url,
-                    "active": tab.id == app.browser.active_id,
-                    "desktopMode": tab.desktop_mode,
-                    "groupName": tab.group_name.as_deref().unwrap_or(""),
-                    "loading": tab.loading
+    let value = Snapshot {
+        active_tab_id: &app.browser.active_id,
+        url: current.map_or("", |tab| tab.url.as_str()),
+        title: current.map_or("", |tab| {
+            if tab.title.is_empty() {
+                tab.url.as_str()
+            } else {
+                tab.title.as_str()
+            }
+        }),
+        loading: current.is_some_and(|tab| tab.loading),
+        can_go_back: current.is_some_and(|tab| tab.can_go_back),
+        can_go_forward: current.is_some_and(|tab| tab.can_go_forward),
+        error: current.map_or("", |tab| tab.error.as_str()),
+        rendered: current.is_some_and(|tab| tab.rendered),
+        desktop_mode: current.is_some_and(|tab| tab.desktop_mode),
+        tracking_protection: app.preferences.tracking_protection,
+        full_accessibility_tree: app.preferences.full_accessibility_tree,
+        text_size: app.preferences.text_size,
+        theme: app.preferences.theme.as_str(),
+        find_visible: app.find.visible,
+        find_query: &app.find.query,
+        find_active: app.find.active,
+        find_total: app.find.total,
+        checking_updates: app.checking_updates,
+        bookmarked,
+        search_engine: engine.name,
+        update_status: &app.update_status,
+        version: &app.version,
+        tabs: include_collections.then(|| {
+            app.browser
+                .tabs
+                .iter()
+                .map(|tab| TabSnapshot {
+                    id: &tab.id,
+                    title: if tab.title.is_empty() {
+                        &tab.url
+                    } else {
+                        &tab.title
+                    },
+                    url: &tab.url,
+                    active: tab.id == app.browser.active_id,
+                    desktop_mode: tab.desktop_mode,
+                    group_name: tab.group_name.as_deref().unwrap_or(""),
+                    loading: tab.loading,
                 })
-            })
-            .collect::<Vec<_>>();
-        let entries = |list: &[Entry]| {
-            list.iter()
-                .map(|e| json!({"title": e.title, "url": e.url}))
-                .collect::<Vec<_>>()
-        };
-        value["tabs"] = json!(tabs);
-        value["bookmarks"] = json!(entries(&app.browser.bookmarks));
-        value["history"] = json!(entries(&app.browser.history));
-    }
-    value.to_string()
+                .collect()
+        }),
+        bookmarks: include_collections.then_some(app.browser.bookmarks.as_slice()),
+        history: include_collections.then_some(app.browser.history.as_slice()),
+    };
+    serde_json::to_string(&value).unwrap_or_else(|_| "{}".to_owned())
 }
 
 fn configure_gecko_tab(
@@ -786,7 +819,6 @@ fn close_tab<'local>(
         let active = app.browser.active_id.clone();
         let url = app.browser.current().map_or("", |tab| tab.url.as_str());
         ensure_gecko_tab(env, activity, &active, url)?;
-        app.show_browser();
         persist(env, activity, app)?;
     }
     Ok(())
@@ -825,7 +857,6 @@ fn invoke_action<'local>(
                     clear_gecko_finder(env, activity, &id)?;
                 }
                 app.reset_finder();
-                app.show_browser();
                 call_gecko_navigation(env, activity, app, &url)?;
                 persist(env, activity, app)?;
             }
@@ -836,8 +867,6 @@ fn invoke_action<'local>(
                     clear_gecko_finder(env, activity, &id)?;
                 }
                 app.reset_finder();
-            } else if action == "system_back" && app.panel != Panel::Browser {
-                app.close_panel();
             } else if app.browser.current().is_some_and(|tab| tab.can_go_back) {
                 if app.find.is_active() {
                     clear_gecko_finder(env, activity, &id)?;
@@ -850,12 +879,9 @@ fn invoke_action<'local>(
                 }
                 call_string_method(env, activity, "stopGecko", &tab.id)?;
                 app.go_home();
-                app.show_browser();
                 persist(env, activity, app)?;
             } else if app.browser.tabs.len() > 1 {
                 close_tab(env, activity, app, &id)?;
-            } else {
-                call_void(env, activity, "finish", "()V", &[])?;
             }
         }
         "forward" => {
@@ -873,7 +899,6 @@ fn invoke_action<'local>(
             }
             call_string_method(env, activity, "stopGecko", &id)?;
             app.go_home();
-            app.show_browser();
             persist(env, activity, app)?;
         }
         "reload" => {
@@ -890,7 +915,7 @@ fn invoke_action<'local>(
             }
         }
         "toggle_bookmark" => {
-            let message = match app.browser.toggle_bookmark() {
+            let message = match app.toggle_bookmark() {
                 BookmarkToggle::Added => "Bookmark saved",
                 BookmarkToggle::Removed => "Bookmark removed",
                 BookmarkToggle::Unavailable => "Cannot bookmark a blank page",
@@ -900,7 +925,7 @@ fn invoke_action<'local>(
         }
         "remove_bookmark" => {
             if let Some(url) = payload {
-                app.browser.remove_bookmark(url);
+                app.remove_bookmark(url);
                 persist(env, activity, app)?;
             }
         }
@@ -914,13 +939,11 @@ fn invoke_action<'local>(
             app.browser.clear_history();
             persist(env, activity, app)?;
         }
-        "tabs" => app.open_panel(Panel::Tabs),
         "new_tab" => {
             if app.find.is_active() {
                 clear_gecko_finder(env, activity, &id)?;
             }
-            let id = app.new_tab();
-            app.show_browser();
+            let id = app.new_tab(payload);
             configure_gecko_tab(env, activity, app)?;
             call_string_method(env, activity, "activateGeckoTab", &id)?;
             persist(env, activity, app)?;
@@ -933,7 +956,6 @@ fn invoke_action<'local>(
                     clear_gecko_finder(env, activity, &previous)?;
                 }
                 if app.select_tab(id) {
-                    app.show_browser();
                     configure_gecko_tab(env, activity, app)?;
                     let url = app.browser.current().map_or("", |tab| tab.url.as_str());
                     ensure_gecko_tab(env, activity, id, url)?;
@@ -999,20 +1021,18 @@ fn invoke_action<'local>(
             for tab_id in ids {
                 call_string_method(env, activity, "closeGeckoTab", &tab_id)?;
             }
-            app.show_browser();
             configure_gecko_tab(env, activity, app)?;
             call_string_method(env, activity, "activateGeckoTab", &app.browser.active_id)?;
             persist(env, activity, app)?;
         }
         "find" => app.find.visible = true,
         "find_query" => {
-            if let Some(query) = payload {
+            if let Some(query) = payload.filter(|_| app.find.visible) {
                 let had_finder = app.find.is_active();
-                app.find.visible = true;
                 app.find.query.clear();
                 app.find.query.push_str(query);
                 app.find.active = 0;
-                app.find.total = 0;
+                app.find.total = if query.is_empty() { 0 } else { -1 };
                 if query.is_empty() {
                     if had_finder {
                         clear_gecko_finder(env, activity, &id)?;
@@ -1143,21 +1163,10 @@ fn invoke_action<'local>(
                     clear_gecko_finder(env, activity, &id)?;
                 }
                 app.reset_finder();
-                app.show_browser();
                 call_gecko_navigation(env, activity, app, &url)?;
                 persist(env, activity, app)?;
             }
         }
-        "bookmarks" => app.open_panel(Panel::Bookmarks),
-        "history" => app.open_panel(Panel::History),
-        "media" => app.open_panel(Panel::Media),
-        "settings" => app.open_panel(Panel::Settings),
-        "about" => {
-            app.open_panel(Panel::About);
-            app.update_status.clear();
-            app.release_url = None;
-        }
-        "privacy" => app.open_panel(Panel::Privacy),
         "share" => {
             let url = payload.filter(|url| !url.is_empty()).or_else(|| {
                 app.browser
@@ -1184,7 +1193,6 @@ fn invoke_action<'local>(
             }
             app.browser.clear_history();
             app.close_all_tabs();
-            app.show_browser();
             persist(env, activity, app)?;
             call_void(env, activity, "clearGeckoData", "()V", &[])?;
         }
@@ -1213,7 +1221,6 @@ fn invoke_action<'local>(
                 persist(env, activity, app)?;
             }
         }
-        "close_panel" => app.close_panel(),
         _ => {}
     }
     Ok(())
@@ -1284,9 +1291,10 @@ fn update_result(
         app.release_url = None;
     } else if let (Some(tag), Some(url)) = (tag, url) {
         let latest = tag.trim_start_matches('v');
-        match compare_versions(latest, VERSION) {
+        let version = &app.version;
+        match compare_versions(latest, version) {
             Some(std::cmp::Ordering::Greater) if url.starts_with(RELEASE_PREFIX) => {
-                app.update_status = format!("Version {latest} is available (installed {VERSION}).");
+                app.update_status = format!("Version {latest} is available (installed {version}).");
                 app.release_url = Some(url);
             }
             Some(std::cmp::Ordering::Greater) => {
@@ -1294,12 +1302,12 @@ fn update_result(
                 app.release_url = None;
             }
             Some(std::cmp::Ordering::Equal) => {
-                app.update_status = format!("You’re up to date · {VERSION}.");
+                app.update_status = format!("You’re up to date · {version}.");
                 app.release_url = None;
             }
             Some(std::cmp::Ordering::Less) => {
                 app.update_status = format!(
-                    "Installed {VERSION} is ahead of the latest published release ({latest})."
+                    "Installed {version} is ahead of the latest published release ({latest})."
                 );
                 app.release_url = None;
             }
@@ -1339,9 +1347,12 @@ fn app_result<'local>(
 pub extern "system" fn Java_com_sajadxdp_osmium_MainActivity_nativeOnCreate<'local>(
     mut env: JNIEnv<'local>,
     activity: JObject<'local>,
-    _saved: JObject<'local>,
+    version: JString<'local>,
 ) -> JString<'local> {
-    match catch_unwind(AssertUnwindSafe(|| create_app(&mut env, &activity))) {
+    match catch_unwind(AssertUnwindSafe(|| {
+        let version = env.get_string(&version)?.into();
+        create_app(&mut env, &activity, version)
+    })) {
         Ok(Ok(())) => {}
         Ok(Err(error)) => eprintln!("Osmium startup failed: {error}"),
         Err(_) => eprintln!("Osmium startup panicked"),
@@ -1402,13 +1413,20 @@ pub extern "system" fn Java_com_sajadxdp_osmium_MainActivity_nativeOnAction<'loc
 ) -> JString<'local> {
     let action = read_optional_string(&mut env, action).unwrap_or_default();
     let payload = read_optional_string(&mut env, payload);
-    app_result(&mut env, &activity, true, move |env, activity, app| {
-        invoke_action(env, activity, app, &action, payload.as_deref())
-    })
+    let include_collections = !matches!(
+        action.as_str(),
+        "find" | "find_query" | "find_next" | "find_close"
+    );
+    app_result(
+        &mut env,
+        &activity,
+        include_collections,
+        move |env, activity, app| invoke_action(env, activity, app, &action, payload.as_deref()),
+    )
 }
 
 fn event_includes_collections(kind: i32) -> bool {
-    !matches!(kind, 2 | 5 | 6 | 9 | 10 | 11 | 12)
+    !matches!(kind, 5 | 6 | 9 | 10 | 11 | 12)
 }
 
 #[no_mangle]
@@ -1454,7 +1472,6 @@ pub extern "system" fn Java_com_sajadxdp_osmium_MainActivity_nativeOnClearDataCo
     app_result(&mut env, &activity, true, move |env, activity, app| {
         app.browser.clear_history();
         app.reset_finder();
-        app.show_browser();
         configure_gecko_tab(env, activity, app)?;
         call_string_method(env, activity, "activateGeckoTab", &app.browser.active_id)?;
         call_string_method(
@@ -1490,9 +1507,7 @@ pub extern "system" fn Java_com_sajadxdp_osmium_MainActivity_nativeOnUpdateResul
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        compare_versions, event_includes_collections, snapshot, NativeApp, PageEvent, Panel,
-    };
+    use super::{compare_versions, event_includes_collections, snapshot, NativeApp, PageEvent};
     use crate::browser::{BrowserState, Entry, Preferences};
     use std::cmp::Ordering;
 
@@ -1513,6 +1528,7 @@ mod tests {
                 0,
             ),
             Preferences::default(),
+            "1.2.3".into(),
         )
     }
 
@@ -1560,7 +1576,7 @@ mod tests {
         assert!(app.find.query.is_empty());
 
         show_finder(&mut app);
-        let new_id = app.new_tab();
+        let new_id = app.new_tab(None);
         assert!(!app.find.visible);
         show_finder(&mut app);
         assert!(app.select_tab(&first));
@@ -1642,7 +1658,7 @@ mod tests {
         show_finder(&mut app);
         app.checking_updates = true;
 
-        let full: serde_json::Value = serde_json::from_str(&snapshot(&app, true)).unwrap();
+        let full: serde_json::Value = serde_json::from_str(&snapshot(&mut app, true)).unwrap();
         assert!(full["tabs"].is_array());
         assert!(full["bookmarks"].is_array());
         assert!(full["history"].is_array());
@@ -1655,17 +1671,15 @@ mod tests {
         assert_eq!(full["theme"], "light");
         assert_eq!(full["checkingUpdates"], true);
 
-        let minimal: serde_json::Value = serde_json::from_str(&snapshot(&app, false)).unwrap();
+        let minimal: serde_json::Value = serde_json::from_str(&snapshot(&mut app, false)).unwrap();
         for collection in ["tabs", "bookmarks", "history"] {
             assert!(minimal.get(collection).is_none());
         }
         for scalar in [
-            "panel",
             "activeTabId",
             "url",
             "title",
             "loading",
-            "progress",
             "canGoBack",
             "canGoForward",
             "error",
@@ -1687,7 +1701,7 @@ mod tests {
         ] {
             assert!(minimal.get(scalar).is_some(), "{scalar}");
         }
-        for kind in [2, 5, 6, 9, 10, 11, 12] {
+        for kind in [5, 6, 9, 10, 11, 12] {
             assert!(!event_includes_collections(kind));
         }
         for kind in [1, 3, 4, 7, 8] {
@@ -1696,15 +1710,57 @@ mod tests {
     }
 
     #[test]
-    fn panel_history_returns_to_the_source_panel() {
+    fn bookmark_status_cache_tracks_current_page_and_mutations() {
+        let mut app = test_app(&["https://one.test", "https://two.test"]);
+        let bookmarked = |app: &mut NativeApp| {
+            let snapshot: serde_json::Value = serde_json::from_str(&snapshot(app, false)).unwrap();
+            snapshot["bookmarked"].as_bool().unwrap()
+        };
+
+        assert!(!bookmarked(&mut app));
+        assert_eq!(app.toggle_bookmark(), super::BookmarkToggle::Added);
+        assert!(bookmarked(&mut app));
+        assert!(app.remove_bookmark("https://one.test"));
+        assert!(!bookmarked(&mut app));
+
+        assert_eq!(app.toggle_bookmark(), super::BookmarkToggle::Added);
+        assert!(bookmarked(&mut app));
+        let second_tab = app.browser.tabs[1].id.clone();
+        assert!(app.select_tab(&second_tab));
+        assert!(!bookmarked(&mut app));
+        assert_eq!(app.toggle_bookmark(), super::BookmarkToggle::Added);
+        assert!(bookmarked(&mut app));
+    }
+
+    #[test]
+    fn grouped_creation_does_not_change_the_next_ungrouped_tab() {
+        let mut app = test_app(&["https://one.test"]);
+        let first = app.browser.active_id.clone();
+        app.browser.set_tab_group(&first, Some("Reading"));
+        let grouped = app.new_tab(Some("reading"));
+        assert_eq!(
+            app.browser.current().unwrap().group_name.as_deref(),
+            Some("Reading")
+        );
+        app.new_tab(None);
+        assert!(app.browser.current().unwrap().group_name.is_none());
+        assert!(app.select_tab(&grouped));
+        assert_eq!(
+            app.browser.current().unwrap().group_name.as_deref(),
+            Some("Reading")
+        );
+    }
+
+    #[test]
+    fn update_check_compares_against_the_installed_apk_version() {
         let mut app = test_app(&[]);
-        app.open_panel(Panel::Settings);
-        app.open_panel(Panel::About);
-        assert_eq!(app.panel, Panel::About);
-        app.close_panel();
-        assert_eq!(app.panel, Panel::Settings);
-        app.close_panel();
-        assert_eq!(app.panel, Panel::Browser);
+        let release = format!("{}tag/v1.2.3", super::RELEASE_PREFIX);
+        super::update_result(&mut app, Some("v1.2.3".into()), Some(release), None);
+
+        let state: serde_json::Value = serde_json::from_str(&snapshot(&mut app, false)).unwrap();
+        assert_eq!(state["version"], "1.2.3");
+        assert_eq!(state["updateStatus"], "You’re up to date · 1.2.3.");
+        assert!(app.release_url.is_none());
     }
 
     #[test]
@@ -1722,6 +1778,7 @@ mod tests {
                 0,
             ),
             Preferences::default(),
+            "1.2.3".into(),
         );
         assert!(app.browser.remove_history("https://site.test"));
         assert!(!app.browser.remove_history("https://site.test"));

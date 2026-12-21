@@ -1,16 +1,18 @@
 package com.sajadxdp.osmium
 
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 // Tonal palettes derived from the canonical #C83D4F Osmium brand seed.
 // Wallpaper colors are intentionally never sampled: Osmium must look like itself.
@@ -22,7 +24,7 @@ private val OsmiumLightScheme = lightColorScheme(
     inversePrimary = Color(0xFFFFB2BB),
     secondary = Color(0xFF76565D),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFFFDADC),
+    secondaryContainer = Color(0xFFF2DCE0),
     onSecondaryContainer = Color(0xFF2B151A),
     tertiary = Color(0xFF775A2D),
     onTertiary = Color(0xFFFFFFFF),
@@ -55,7 +57,7 @@ private val OsmiumLightScheme = lightColorScheme(
     primaryFixedDim = Color(0xFFFFB2BB),
     onPrimaryFixed = Color(0xFF40000D),
     onPrimaryFixedVariant = Color(0xFF8F1528),
-    secondaryFixed = Color(0xFFFFDADC),
+    secondaryFixed = Color(0xFFF2DCE0),
     secondaryFixedDim = Color(0xFFE6BDC3),
     onSecondaryFixed = Color(0xFF2B151A),
     onSecondaryFixedVariant = Color(0xFF5C4247),
@@ -106,7 +108,7 @@ private val OsmiumDarkScheme = darkColorScheme(
     primaryFixedDim = Color(0xFFFFB2BB),
     onPrimaryFixed = Color(0xFF40000D),
     onPrimaryFixedVariant = Color(0xFF8F1528),
-    secondaryFixed = Color(0xFFFFDADC),
+    secondaryFixed = Color(0xFFF2DCE0),
     secondaryFixedDim = Color(0xFFE6BDC3),
     onSecondaryFixed = Color(0xFF2B151A),
     onSecondaryFixedVariant = Color(0xFF5C4247),
@@ -115,6 +117,31 @@ private val OsmiumDarkScheme = darkColorScheme(
     onTertiaryFixed = Color(0xFF291800),
     onTertiaryFixedVariant = Color(0xFF5E410D),
 )
+
+// Retain Android's system sans and script fallbacks. Use the same hierarchy for
+// components that consume standard type tokens and explicitly emphasized text.
+private val OsmiumTypography = Typography().run {
+    val large = headlineLargeEmphasized.copy(
+        fontSize = 32.sp, lineHeight = 40.sp, fontWeight = FontWeight(650),
+    )
+    val medium = headlineMediumEmphasized.copy(
+        fontSize = 28.sp, lineHeight = 36.sp, fontWeight = FontWeight.SemiBold,
+    )
+    val title = titleLargeEmphasized.copy(
+        fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold,
+    )
+    copy(
+        displaySmall = displaySmallEmphasized,
+        headlineLarge = large,
+        headlineLargeEmphasized = large,
+        headlineMedium = medium,
+        headlineMediumEmphasized = medium,
+        headlineSmall = headlineSmallEmphasized,
+        titleLarge = title,
+        titleLargeEmphasized = title,
+        bodyLarge = bodyLarge.copy(fontSize = 16.sp, lineHeight = 24.sp),
+    )
+}
 
 // Soft, generous geometry with restrained corner growth. Expressive motion is
 // supplied by Material 3 without introducing a second animation convention.
@@ -129,7 +156,6 @@ private val OsmiumShapes = Shapes(
     extraExtraLarge = RoundedCornerShape(52.dp),
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OsmiumTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
@@ -139,6 +165,7 @@ fun OsmiumTheme(
         colorScheme = if (darkTheme) OsmiumDarkScheme else OsmiumLightScheme,
         motionScheme = MotionScheme.expressive(),
         shapes = OsmiumShapes,
+        typography = OsmiumTypography,
         content = content,
     )
 }

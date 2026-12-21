@@ -31,12 +31,12 @@
 
 ## Features
 
-- **Browsing:** GeckoView rendering, reader mode where supported, find in page, fullscreen video, and page recovery actions.
-- **Tabs:** searchable tab switcher, named tab groups, per-tab desktop mode, and quick navigation controls.
+- **Browse:** reach the address bar from the bottom of your phone. Open More for page tools, including Find, Reader, desktop mode, and sharing.
+- **Tabs:** search open pages, organize them into named groups, or use the arrow beside New tab to open a tab directly in a group.
 - **Search:** DuckDuckGo, Kagi, Brave Search, and Startpage, with local bookmark/history suggestions and shortcuts such as `!w`, `!yt`, and `!gh`.
-- **Library:** on-device bookmarks and history, selective history removal, and an offline media library for image, audio, and video downloads.
+- **Library:** search bookmarks, history, and downloaded media in one place. On larger screens, inspect an item alongside the list.
 - **Privacy controls:** configurable GeckoView tracking protection, restricted tracking cookies, and Global Privacy Control.
-- **Accessibility and display:** light, dark, and system themes; adjustable page text size; optional full webpage accessibility tree for screen readers.
+- **Accessibility and display:** light, dark, and system themes; adjustable page text size; an optional full webpage accessibility tree for screen readers; and layouts that adapt to tablets and folding screens.
 - **Android integration:** HTTP/HTTPS links open in Osmium; other schemes can be handed to installed apps. Content permission requests are denied by default.
 
 ## Privacy and limitations

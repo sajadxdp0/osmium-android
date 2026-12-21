@@ -1,13 +1,15 @@
 package com.sajadxdp.osmium
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.BorderStroke
+import android.text.format.Formatter
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -15,292 +17,228 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SecondaryScrollableTabRow
+import androidx.compose.material3.SecondaryTabRow
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.vector.ImageVector
-import org.json.JSONObject
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+private enum class LibrarySection(val action: String, val label: String, val removeAction: String, val removeLabel: String) {
+    Bookmarks("bookmarks", "Bookmarks", "remove_bookmark", "Remove bookmark"),
+    History("history", "History", "remove_history", "Remove from history"),
+    Media("media", "Media", "media_delete", "Delete");
+
+    val openAction: String get() = if (this == Media) "media_open" else "open_entry"
+    val shareAction: String get() = if (this == Media) "media_share" else "share"
+}
 
 @Composable
-internal fun TabsPanel(state: OsmiumUiState, dispatch: (String, String?) -> Unit) {
-    var query by remember { mutableStateOf("") }
-    var closeAllConfirm by remember { mutableStateOf(false) }
-    var groupTarget by remember { mutableStateOf<OsmiumTab?>(null) }
-    var groupName by remember { mutableStateOf("") }
-    var selectedGroup by remember { mutableStateOf<String?>(null) }
-    var showUngrouped by remember { mutableStateOf(false) }
-    val groupNames = remember(state.tabs) { state.tabs.mapNotNull { it.groupName }.distinct() }
-    val tabs = remember(query, state.tabs, selectedGroup, showUngrouped) {
-        state.tabs.filter { tab ->
-            val matchesQuery = query.isBlank() || tab.title.contains(query, true) || tab.url.contains(query, true)
-            val matchesGroup = when {
-                showUngrouped -> tab.groupName == null
-                selectedGroup != null -> tab.groupName == selectedGroup
-                else -> true
+internal fun LibraryPanel(state: OsmiumUiState, dispatch: (String, String?) -> Unit) {
+    val section = LibrarySection.entries.first { it.action == state.panel }
+    val sections = rememberSaveableStateHolder()
+    val firstPane = LocalFirstPaneWidth.current
+    val width = if (firstPane > 0.dp) firstPane else LocalPaneWidth.current
+    Column(Modifier.fillMaxSize()) {
+        LibraryTabs(section, width, dispatch)
+        sections.SaveableStateProvider(section.action) {
+            when (section) {
+                LibrarySection.Bookmarks -> if (state.bookmarks.isEmpty()) {
+                    Box(Modifier.width(width)) {
+                        EmptyState(OsmiumIcons.Bookmark, "No bookmarks yet", "Use the browser menu to bookmark a page and find it here later.")
+                    }
+                } else {
+                    PageCollection(section, state.bookmarks, dispatch)
+                }
+                LibrarySection.History -> if (state.history.isEmpty()) {
+                    Box(Modifier.width(width)) {
+                        EmptyState(OsmiumIcons.History, "No browsing history", "Pages you visit on this device will appear here.")
+                    }
+                } else {
+                    PageCollection(section, state.history, dispatch)
+                }
+                LibrarySection.Media -> if (state.media.isEmpty()) {
+                    Box(Modifier.width(width)) {
+                        EmptyState(OsmiumIcons.Download, "No saved media yet", "Images, videos and audio you download are stored on this device for offline use.")
+                    }
+                } else {
+                    MediaCollection(state.media, dispatch)
+                }
             }
-            matchesQuery && matchesGroup
         }
     }
-    val setGroup: (OsmiumTab, String?) -> Unit = { tab, name ->
-        dispatch(
-            "set_tab_group",
-            JSONObject()
-                .put("tabId", tab.id)
-                .put("groupName", name ?: JSONObject.NULL)
-                .toString(),
-        )
-        groupTarget = null
-        groupName = ""
+}
+
+@Composable
+private fun LibraryTabs(section: LibrarySection, width: Dp, dispatch: (String, String?) -> Unit) {
+    val style = MaterialTheme.typography.labelLarge
+    val measurer = rememberTextMeasurer()
+    val labelWidth = remember(measurer, style) {
+        LibrarySection.entries.maxOf { measurer.measure(it.label, style).size.width }
     }
-    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
-        PanelHeader(
-            "Tabs",
-            "${state.tabs.size} open",
-            onBack = { dispatch("close_panel", null) },
-            trailing = {
-                if (state.tabs.size > 1) {
-                    TextButton(onClick = { closeAllConfirm = true }) { Text("Close all") }
+    val tabs: @Composable () -> Unit = {
+        LibrarySection.entries.forEach { tab ->
+            Tab(
+                selected = section == tab,
+                onClick = { dispatch(tab.action, null) },
+                modifier = Modifier.heightIn(min = 48.dp),
+                selectedContentColor = MaterialTheme.colorScheme.primary,
+                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            ) {
+                Text(tab.label, modifier = Modifier.padding(8.dp), style = style, maxLines = 1)
+            }
+        }
+    }
+    // Keep every label intact on narrow folds and at large accessibility font scales.
+    val tabWidth = with(LocalDensity.current) { labelWidth.toDp() } + 16.dp
+    if (width / LibrarySection.entries.size >= tabWidth) {
+        SecondaryTabRow(section.ordinal, modifier = Modifier.width(width), tabs = tabs)
+    } else {
+        SecondaryScrollableTabRow(section.ordinal, modifier = Modifier.width(width), edgePadding = 8.dp, tabs = tabs)
+    }
+}
+
+@Composable
+private fun PageCollection(section: LibrarySection, entries: List<OsmiumEntry>, dispatch: (String, String?) -> Unit) {
+    val search = rememberTextFieldState()
+    val query = search.text.toString().trim()
+    val matches = remember(entries, query) {
+        if (query.isEmpty()) entries else entries.filter { it.title.contains(query, true) || it.url.contains(query, true) }
+    }
+    var clearHistory by rememberSaveable { mutableStateOf(false) }
+    LibraryCollection(
+        section = section,
+        items = matches,
+        id = OsmiumEntry::url,
+        title = ::entryLabel,
+        summary = OsmiumEntry::url,
+        clearLabel = "Clear search",
+        onClear = { search.setTextAndPlaceCursorAtEnd("") },
+        dispatch = dispatch,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OsmiumSearchField(
+                state = search,
+                placeholder = "Search ${section.label.lowercase()}",
+                leadingIcon = OsmiumIcons.Search,
+                modifier = Modifier.weight(1f).heightIn(min = 56.dp),
+            )
+            if (section == LibrarySection.History) {
+                IconButton(onClick = { clearHistory = true }, modifier = Modifier.size(48.dp)) {
+                    Icon(OsmiumIcons.Trash, "Clear history")
                 }
-                FilledTonalIconButton(onClick = { dispatch("new_tab", null) }, modifier = Modifier.size(48.dp)) {
-                    Icon(OsmiumIcons.Add, "New tab")
-                }
-            },
+            }
+        }
+    }
+    if (clearHistory) {
+        ConfirmRemoval(
+            title = "Clear all history?",
+            message = "This removes all browsing history on this device, including visits outside the current search. Open tabs, bookmarks, saved media and site data are kept.",
+            confirmLabel = "Clear history",
+            onDismiss = { clearHistory = false },
+            onConfirm = { clearHistory = false; dispatch("clear_history", null) },
         )
-        OsmiumSearchField(query, { query = it }, "Search tabs", leadingIcon = OsmiumIcons.Search)
-        if (groupNames.isNotEmpty()) {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 2.dp),
+    }
+}
+
+private enum class MediaSize(val label: String) {
+    AnySize("Any size"), Small("Under 1 MB"), Medium("1–10 MB"), Large("Over 10 MB");
+
+    fun includes(bytes: Long): Boolean = when (this) {
+        AnySize -> true
+        Small -> bytes < 1_000_000L
+        Medium -> bytes in 1_000_000L..10_000_000L
+        Large -> bytes > 10_000_000L
+    }
+}
+
+@Composable
+private fun MediaCollection(media: List<OsmiumMedia>, dispatch: (String, String?) -> Unit) {
+    val search = rememberTextFieldState()
+    val query = search.text.toString().trim()
+    var kind by rememberSaveable { mutableStateOf<MediaKind?>(null) }
+    var size by rememberSaveable { mutableStateOf(MediaSize.AnySize) }
+    val filtered = kind != null || size != MediaSize.AnySize
+    val matches = remember(media, kind, size, query) {
+        if (!filtered && query.isEmpty()) media else media.filter {
+            (kind == null || it.kind == kind) && size.includes(it.sizeBytes) && it.name.contains(query, true)
+        }
+    }
+    val context = LocalContext.current
+    LibraryCollection(
+        section = LibrarySection.Media,
+        items = matches,
+        id = OsmiumMedia::id,
+        title = OsmiumMedia::name,
+        summary = { "${it.kind.label} · ${Formatter.formatFileSize(context, it.sizeBytes)}" },
+        clearLabel = when {
+            !filtered -> "Clear search"
+            query.isEmpty() -> "Clear filters"
+            else -> "Clear search and filters"
+        },
+        onClear = {
+            search.setTextAndPlaceCursorAtEnd("")
+            kind = null
+            size = MediaSize.AnySize
+        },
+        dispatch = dispatch,
+    ) {
+        Column {
+            OsmiumSearchField(search, "Search media", Modifier.heightIn(min = 56.dp), leadingIcon = OsmiumIcons.Search)
+            Text(
+                "${media.size} saved on this device",
+                modifier = Modifier.padding(top = 16.dp, bottom = 8.dp),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MediaFilter("All", kind == null) { kind = null }
+                MediaKind.entries.forEach { option ->
+                    MediaFilter(option.label, kind == option) { kind = option }
+                }
+            }
+            Row(
+                Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                item {
-                    FilterChip(
-                        selected = selectedGroup == null && !showUngrouped,
-                        onClick = { selectedGroup = null; showUngrouped = false },
-                        label = { Text("All") },
-                    )
-                }
-                item {
-                    FilterChip(
-                        selected = showUngrouped,
-                        onClick = { selectedGroup = null; showUngrouped = true },
-                        label = { Text("Ungrouped") },
-                    )
-                }
-                items(groupNames, key = { it }) { name ->
-                    FilterChip(
-                        selected = selectedGroup == name,
-                        onClick = { selectedGroup = name; showUngrouped = false },
-                        label = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.padding(top = 14.dp))
-        if (tabs.isEmpty()) {
-            Box(Modifier.weight(1f)) {
-                EmptyState(
-                    if (query.isBlank()) OsmiumIcons.Tabs else OsmiumIcons.Search,
-                    when {
-                        query.isNotBlank() -> "No matching tabs"
-                        showUngrouped -> "No ungrouped tabs"
-                        selectedGroup != null -> "No tabs in this group"
-                        else -> "Nothing open yet"
-                    },
-                    when {
-                        query.isNotBlank() -> "Try a title or web address."
-                        showUngrouped || selectedGroup != null -> "Choose another group or show all tabs."
-                        else -> "Open a new tab to get started."
-                    },
-                    actionLabel = if (query.isBlank() && selectedGroup == null && !showUngrouped) "New tab" else null,
-                    onAction = if (query.isBlank() && selectedGroup == null && !showUngrouped) ({ dispatch("new_tab", null) }) else null,
-                )
-            }
-        } else {
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 156.dp),
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(bottom = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                items(tabs, key = { it.id }) { tab ->
-                    TabCard(
-                        tab,
-                        onClick = { dispatch("select_tab", tab.id) },
-                        onClose = { dispatch("close_tab", tab.id) },
-                        onManageGroup = { groupTarget = tab; groupName = "" },
-                    )
-                }
-            }
-        }
-    }
-    if (groupTarget != null) {
-        val tab = groupTarget!!
-        AlertDialog(
-            onDismissRequest = { groupTarget = null; groupName = "" },
-            icon = { Icon(OsmiumIcons.Tabs, null) },
-            title = { Text("Organize tab") },
-            text = {
-                Column(
-                    Modifier
-                        .heightIn(max = 380.dp)
-                        .verticalScroll(rememberScrollState()),
-                ) {
-                    Text(
-                        tab.title.ifBlank { tab.url.ifBlank { "New tab" } },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (groupNames.isNotEmpty()) {
-                        Spacer(Modifier.padding(top = 12.dp))
-                        Text("Move to group", style = MaterialTheme.typography.titleSmall)
-                        groupNames.forEach { name ->
-                            TextButton(
-                                onClick = { setGroup(tab, name) },
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text(
-                                    if (tab.groupName == name) "$name · current" else name,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
-                    if (tab.groupName != null) {
-                        TextButton(
-                            onClick = { setGroup(tab, null) },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text("Remove from group") }
-                    }
-                    Spacer(Modifier.padding(top = 8.dp))
-                    Text("Create group", style = MaterialTheme.typography.titleSmall)
-                    OutlinedTextField(
-                        value = groupName,
-                        onValueChange = { groupName = it.take(24) },
-                        label = { Text("Group name") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = { setGroup(tab, groupName) },
-                    enabled = groupName.isNotBlank(),
-                ) { Text("Create group") }
-            },
-            dismissButton = {
-                TextButton(onClick = { groupTarget = null; groupName = "" }) { Text("Cancel") }
-            },
-        )
-    }
-    if (closeAllConfirm) {
-        AlertDialog(
-            onDismissRequest = { closeAllConfirm = false },
-            icon = { Icon(OsmiumIcons.Tabs, null) },
-            title = { Text("Close all tabs?") },
-            text = { Text("Your bookmarks and history stay on this device.") },
-            confirmButton = { TextButton(onClick = { closeAllConfirm = false; dispatch("close_all_tabs", null) }) { Text("Close all") } },
-            dismissButton = { TextButton(onClick = { closeAllConfirm = false }) { Text("Cancel") } },
-        )
-    }
-}
-
-@Composable
-private fun TabCard(
-    tab: OsmiumTab,
-    onClick: () -> Unit,
-    onClose: () -> Unit,
-    onManageGroup: () -> Unit,
-) {
-    Card(
-        modifier = Modifier.semantics { selected = tab.active },
-        shape = RoundedCornerShape(24.dp),
-        border = if (tab.active) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
-        colors = CardDefaults.cardColors(containerColor = if (tab.active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer),
-    ) {
-        Column(Modifier.fillMaxWidth().padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                SiteGlyph(tab.title.ifBlank { urlHost(tab.url) }, tab.url, 40)
-                Spacer(Modifier.weight(1f))
-                if (tab.loading) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                IconButton(onClick = onManageGroup, modifier = Modifier.size(48.dp)) {
-                    Icon(OsmiumIcons.Tabs, "Organize tab group", modifier = Modifier.size(18.dp))
-                }
-                IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
-                    Icon(OsmiumIcons.Close, "Close ${tab.title.ifBlank { "tab" }}", modifier = Modifier.size(18.dp))
-                }
-            }
-            Column(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
-                Spacer(Modifier.padding(top = 10.dp))
-                Text(
-                    tab.title.ifBlank { if (tab.url.isBlank()) "New tab" else urlHost(tab.url) },
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (!tab.groupName.isNullOrBlank()) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        shape = RoundedCornerShape(50),
-                        modifier = Modifier.padding(top = 5.dp),
-                    ) {
-                        Text(
-                            tab.groupName,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                Spacer(Modifier.padding(top = 3.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        if (tab.url.isBlank()) "Ready when you are" else urlHost(tab.url),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (tab.desktopMode) Icon(OsmiumIcons.Desktop, "Desktop site", modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                MediaSize.entries.forEach { option ->
+                    MediaFilter(option.label, size == option) { size = option }
                 }
             }
         }
@@ -308,223 +246,251 @@ private fun TabCard(
 }
 
 @Composable
-internal fun EntriesPanel(
-    title: String,
-    subtitle: String,
-    entries: List<OsmiumEntry>,
-    icon: ImageVector,
+private fun MediaFilter(label: String, selected: Boolean, onClick: () -> Unit) {
+    FilterChip(
+        modifier = Modifier.heightIn(min = 48.dp),
+        selected = selected,
+        onClick = onClick,
+        label = { Text(label) },
+        leadingIcon = if (selected) {
+            { Icon(OsmiumIcons.Check, null, modifier = Modifier.size(16.dp)) }
+        } else null,
+    )
+}
+
+@Composable
+private fun <T : Any> LibraryCollection(
+    section: LibrarySection,
+    items: List<T>,
+    id: (T) -> String,
+    title: (T) -> String,
+    summary: (T) -> String,
+    clearLabel: String,
+    onClear: () -> Unit,
     dispatch: (String, String?) -> Unit,
-    action: String = "bookmarks",
+    controls: @Composable () -> Unit,
 ) {
-    var query by remember { mutableStateOf("") }
-    var clearHistoryConfirm by remember { mutableStateOf(false) }
-    val filtered = remember(query, entries) {
-        if (query.isBlank()) entries
-        else entries.filter { it.title.contains(query, true) || it.url.contains(query, true) }
+    val width = LocalPaneWidth.current
+    val firstPane = LocalFirstPaneWidth.current
+    val expanded = firstPane > 0.dp || width >= 840.dp
+    val listWidth = when {
+        firstPane > 0.dp -> firstPane
+        expanded -> (width * 0.45f).coerceAtMost(520.dp)
+        else -> width
     }
-    val removeAction = if (action == "history") "remove_history" else "remove_bookmark"
-    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
-        PanelHeader(
-            title,
-            subtitle,
-            onBack = { dispatch("close_panel", null) },
-            trailing = {
-                if (action == "history" && entries.isNotEmpty()) {
-                    IconButton(onClick = { clearHistoryConfirm = true }, modifier = Modifier.size(48.dp)) {
-                        Icon(OsmiumIcons.Trash, "Clear history")
+    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
+    var removalId by rememberSaveable { mutableStateOf<String?>(null) }
+    val selection = if (expanded) {
+        selectedId?.let { selected -> items.firstOrNull { id(it) == selected } } ?: items.firstOrNull()
+    } else null
+    val media = section == LibrarySection.Media
+    Row(Modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier.width(listWidth).fillMaxHeight(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+        ) {
+            item {
+                Box(Modifier.fillMaxWidth().padding(bottom = 8.dp)) { controls() }
+            }
+            if (items.isEmpty()) {
+                item {
+                    Column(
+                        Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Text(if (media) "No matching media" else "No matching pages", style = MaterialTheme.typography.titleLarge)
+                        FilledTonalButton(onClick = onClear, modifier = Modifier.heightIn(min = 48.dp)) { Text(clearLabel) }
                     }
                 }
-            },
-        )
-        if (entries.isNotEmpty()) OsmiumSearchField(query, { query = it }, "Search $title", leadingIcon = OsmiumIcons.Search)
-        Spacer(Modifier.padding(top = 10.dp))
-        if (filtered.isEmpty()) {
-            Box(Modifier.weight(1f)) {
-                EmptyState(
-                    if (query.isBlank()) icon else OsmiumIcons.Search,
-                    if (query.isBlank()) "Nothing here yet" else "No matching pages",
-                    when {
-                        query.isBlank() && action == "history" -> "Pages you visit will appear here."
-                        query.isBlank() -> "Use the browser menu to save a page."
-                        else -> "Try another title or web address."
-                    },
-                )
             }
-        } else {
-            LazyColumn(contentPadding = PaddingValues(bottom = 22.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                itemsIndexed(filtered, key = { index, entry -> "$action:$index:${entry.url}" }) { _, entry ->
-                    EntryRow(
-                        entry = entry,
-                        onClick = { dispatch("open_entry", entry.url) },
-                        onOpenNew = { dispatch("open_link_new_tab", entry.url) },
-                        onShare = { dispatch("share", entry.url) },
-                        onRemove = { dispatch(removeAction, entry.url) },
-                        removeLabel = if (action == "history") "Remove from history" else "Remove bookmark",
+            itemsIndexed(items, key = { _, item -> id(item) }) { index, item ->
+                val itemId = id(item)
+                val label = title(item)
+                val shapes = ListItemDefaults.segmentedShapes(index, items.size)
+                val leading: @Composable () -> Unit = { LibraryGlyph(media, itemId, label) }
+                val headline: @Composable () -> Unit = {
+                    Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                val supporting: @Composable () -> Unit = {
+                    Text(
+                        remember(item, summary) { summary(item) },
+                        maxLines = if (media) Int.MAX_VALUE else 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (expanded) {
+                    SegmentedListItem(
+                        selected = item == selection,
+                        onClick = { selectedId = itemId },
+                        shapes = shapes,
+                        modifier = Modifier.heightIn(min = 56.dp),
+                        leadingContent = leading,
+                        supportingContent = supporting,
+                        content = headline,
+                    )
+                } else {
+                    SegmentedListItem(
+                        onClick = { dispatch(section.openAction, itemId) },
+                        shapes = shapes,
+                        modifier = Modifier.heightIn(min = 56.dp),
+                        leadingContent = leading,
+                        supportingContent = supporting,
+                        trailingContent = {
+                            LibraryMenu(section, itemId, label, dispatch, onRemove = { removalId = itemId })
+                        },
+                        content = headline,
                     )
                 }
             }
         }
+        if (selection != null) {
+            Spacer(Modifier.width(LocalHingeGap.current))
+            val itemId = id(selection)
+            key(itemId) {
+                LibraryDetail(
+                    section = section,
+                    id = itemId,
+                    title = title(selection),
+                    summary = remember(selection, summary) { summary(selection) },
+                    mimeType = (selection as? OsmiumMedia)?.mimeType,
+                    modifier = Modifier.weight(1f).fillMaxHeight().padding(16.dp),
+                    dispatch = dispatch,
+                    onRemove = { removalId = itemId },
+                )
+            }
+        }
     }
-    if (clearHistoryConfirm) {
-        AlertDialog(
-            onDismissRequest = { clearHistoryConfirm = false },
-            title = { Text("Clear history?") },
-            text = { Text("This removes local browsing history. Open tabs and bookmarks are not affected.") },
-            confirmButton = { TextButton(onClick = { clearHistoryConfirm = false; dispatch("clear_history", null) }) { Text("Clear history") } },
-            dismissButton = { TextButton(onClick = { clearHistoryConfirm = false }) { Text("Cancel") } },
+    removalId?.let { target ->
+        val item = items.firstOrNull { id(it) == target } ?: return@let
+        val label = title(item)
+        val address = if (!media && target != label) "\n\n$target" else ""
+        ConfirmRemoval(
+            title = if (media) "Delete media?" else "${section.removeLabel}?",
+            message = when (section) {
+                LibrarySection.Bookmarks -> "“$label” will be removed from your bookmarks.$address"
+                LibrarySection.History -> "“$label” will be removed from your browsing history.$address"
+                LibrarySection.Media -> "“$label” will be deleted from this device."
+            },
+            confirmLabel = if (media) "Delete" else "Remove",
+            onDismiss = { removalId = null },
+            onConfirm = { removalId = null; dispatch(section.removeAction, target) },
         )
     }
 }
 
 @Composable
-private fun EntryRow(
-    entry: OsmiumEntry,
-    onClick: () -> Unit,
-    onOpenNew: () -> Unit,
-    onShare: () -> Unit,
+private fun LibraryGlyph(media: Boolean, id: String, title: String) {
+    Box(Modifier.clearAndSetSemantics {}) {
+        if (media) {
+            Surface(
+                modifier = Modifier.size(40.dp),
+                color = MaterialTheme.colorScheme.tertiaryContainer,
+                shape = MaterialTheme.shapes.medium,
+            ) {
+                Box(contentAlignment = Alignment.Center) { Icon(OsmiumIcons.Download, null) }
+            }
+        } else {
+            SiteGlyph(title, id, 40)
+        }
+    }
+}
+
+@Composable
+private fun LibraryMenu(
+    section: LibrarySection,
+    id: String,
+    title: String,
+    dispatch: (String, String?) -> Unit,
     onRemove: () -> Unit,
-    removeLabel: String,
 ) {
-    var menuOpen by remember { mutableStateOf(false) }
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 8.dp, end = 2.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        SiteGlyph(entryLabel(entry), entry.url, 44)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(entryLabel(entry), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.padding(top = 2.dp))
-            Text(entry.url, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }, modifier = Modifier.size(48.dp)) {
+            Icon(OsmiumIcons.Menu, "Actions for $title")
         }
-        Box {
-            IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(48.dp)) { Icon(OsmiumIcons.Menu, "Actions for ${entryLabel(entry)}") }
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                DropdownMenuItem(text = { Text("Open in new tab") }, leadingIcon = { Icon(OsmiumIcons.External, null) }, onClick = { menuOpen = false; onOpenNew() })
-                DropdownMenuItem(text = { Text("Share") }, leadingIcon = { Icon(OsmiumIcons.Share, null) }, onClick = { menuOpen = false; onShare() })
-                DropdownMenuItem(text = { Text(removeLabel) }, leadingIcon = { Icon(OsmiumIcons.Trash, null) }, onClick = { menuOpen = false; onRemove() })
-            }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            LibraryActions(section, id, dispatch, onRemove, dismissMenu = { open = false })
         }
-    }
-}
-@Composable
-internal fun MediaPanel(media: List<OsmiumMedia>, dispatch: (String, String?) -> Unit) {
-    var selectedKind by remember { mutableStateOf<MediaKind?>(null) }
-    var pendingDelete by remember { mutableStateOf<OsmiumMedia?>(null) }
-    val filtered = remember(media, selectedKind) {
-        if (selectedKind == null) media else media.filter { it.kind == selectedKind }
-    }
-
-    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
-        PanelHeader(
-            "Media",
-            "${media.size} saved on this device",
-            onBack = { dispatch("close_panel", null) },
-        )
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            item {
-                FilterChip(
-                    selected = selectedKind == null,
-                    onClick = { selectedKind = null },
-                    label = { Text("All") },
-                )
-            }
-            items(MediaKind.entries) { kind ->
-                FilterChip(
-                    selected = selectedKind == kind,
-                    onClick = { selectedKind = kind },
-                    label = { Text(kind.label) },
-                )
-            }
-        }
-        Spacer(Modifier.padding(top = 8.dp))
-        if (filtered.isEmpty()) {
-            Box(Modifier.weight(1f)) {
-                EmptyState(
-                    OsmiumIcons.Download,
-                    if (media.isEmpty()) "No media saved yet" else "No ${selectedKind?.label?.lowercase()} saved",
-                    if (media.isEmpty()) {
-                        "Images, audio, and video downloaded from web pages appear here and stay available offline."
-                    } else {
-                        "Download media from a web page to keep it available here."
-                    },
-                )
-            }
-        } else {
-            LazyColumn(contentPadding = PaddingValues(bottom = 22.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                items(filtered, key = OsmiumMedia::id) { item ->
-                    MediaRow(
-                        item = item,
-                        onOpen = { dispatch("media_open", item.id) },
-                        onShare = { dispatch("media_share", item.id) },
-                        onDelete = { pendingDelete = item },
-                    )
-                }
-            }
-        }
-    }
-
-    pendingDelete?.let { item ->
-        AlertDialog(
-            onDismissRequest = { pendingDelete = null },
-            title = { Text("Delete media?") },
-            text = { Text("“${item.name}” will be removed from this device.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    pendingDelete = null
-                    dispatch("media_delete", item.id)
-                }) { Text("Delete") }
-            },
-            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancel") } },
-        )
     }
 }
 
 @Composable
-private fun MediaRow(item: OsmiumMedia, onOpen: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit) {
-    var menuOpen by remember { mutableStateOf(false) }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onOpen)
-            .padding(start = 8.dp, end = 2.dp, top = 7.dp, bottom = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Surface(
-            color = MaterialTheme.colorScheme.secondaryContainer,
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier.size(48.dp),
+private fun LibraryDetail(
+    section: LibrarySection,
+    id: String,
+    title: String,
+    summary: String,
+    mimeType: String?,
+    modifier: Modifier,
+    dispatch: (String, String?) -> Unit,
+    onRemove: () -> Unit,
+) {
+    Surface(modifier, shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column(
+            modifier = Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(OsmiumIcons.Download, item.kind.label, tint = MaterialTheme.colorScheme.onSecondaryContainer)
-            }
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(item.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                "${item.kind.label} · ${formatMediaSize(item.sizeBytes)}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
-        }
-        Box {
-            IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(48.dp)) {
-                Icon(OsmiumIcons.Menu, "Actions for ${item.name}")
-            }
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                DropdownMenuItem(text = { Text("Open") }, leadingIcon = { Icon(OsmiumIcons.External, null) }, onClick = { menuOpen = false; onOpen() })
-                DropdownMenuItem(text = { Text("Share") }, leadingIcon = { Icon(OsmiumIcons.Share, null) }, onClick = { menuOpen = false; onShare() })
-                DropdownMenuItem(text = { Text("Delete") }, leadingIcon = { Icon(OsmiumIcons.Trash, null) }, onClick = { menuOpen = false; onDelete() })
-            }
+            LibraryGlyph(section == LibrarySection.Media, id, title)
+            Text(title, modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+            Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (mimeType != null) Text(mimeType, style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.size(8.dp))
+            LibraryActions(section, id, dispatch, onRemove)
         }
     }
 }
 
-private fun formatMediaSize(sizeBytes: Long): String = when {
-    sizeBytes < 1_024 -> "$sizeBytes B"
-    sizeBytes < 1_048_576 -> String.format("%.1f KB", sizeBytes / 1_024.0)
-    sizeBytes < 1_073_741_824 -> String.format("%.1f MB", sizeBytes / 1_048_576.0)
-    else -> String.format("%.1f GB", sizeBytes / 1_073_741_824.0)
+@Composable
+private fun LibraryActions(
+    section: LibrarySection,
+    id: String,
+    dispatch: (String, String?) -> Unit,
+    onRemove: () -> Unit,
+    dismissMenu: (() -> Unit)? = null,
+) {
+    @Composable
+    fun Action(label: String, icon: ImageVector, primary: Boolean = false, onClick: () -> Unit) {
+        if (dismissMenu != null) {
+            DropdownMenuItem(
+                text = { Text(label) },
+                leadingIcon = { Icon(icon, null) },
+                onClick = { dismissMenu(); onClick() },
+            )
+        } else {
+            val content: @Composable RowScope.() -> Unit = {
+                Icon(icon, null)
+                Spacer(Modifier.width(8.dp))
+                Text(label)
+            }
+            val modifier = Modifier.heightIn(min = 48.dp)
+            if (primary) {
+                Button(onClick = onClick, modifier = modifier, content = content)
+            } else {
+                TextButton(onClick = onClick, modifier = modifier, content = content)
+            }
+        }
+    }
+
+    Action("Open", OsmiumIcons.External, primary = true) { dispatch(section.openAction, id) }
+    // Rust validates new-tab links as web URLs; internal about: pages can only open in place.
+    if (section != LibrarySection.Media && (id.startsWith("https://", true) || id.startsWith("http://", true))) {
+        Action("Open in new tab", OsmiumIcons.Tabs) { dispatch("open_link_new_tab", id) }
+    }
+    Action("Share", OsmiumIcons.Share) { dispatch(section.shareAction, id) }
+    Action(section.removeLabel, OsmiumIcons.Trash, onClick = onRemove)
+}
+
+@Composable
+private fun ConfirmRemoval(title: String, message: String, confirmLabel: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(message, modifier = Modifier.verticalScroll(rememberScrollState())) },
+        confirmButton = {
+            TextButton(onClick = onConfirm) { Text(confirmLabel, color = MaterialTheme.colorScheme.error) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }

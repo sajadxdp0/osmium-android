@@ -1,13 +1,17 @@
 package com.sajadxdp.osmium
 
-import android.widget.Toast
 import android.content.ClipData
-import androidx.compose.foundation.clickable
 import android.content.ClipboardManager
+import android.os.Build
+import android.widget.Toast
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -16,99 +20,149 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.graphics.vector.ImageVector
 
 @Composable
 internal fun MenuSheet(
     state: OsmiumUiState,
     dismiss: () -> Unit,
     dispatch: (String, String?) -> Unit,
-    confirmClear: () -> Unit,
 ) {
     val context = LocalContext.current
-    val clipboard = context.getSystemService(ClipboardManager::class.java)
     val hasPage = state.url.isNotBlank()
-    val canOpenReader = state.rendered && state.error.isBlank() &&
-        (state.url.startsWith("http://", ignoreCase = true) || state.url.startsWith("https://", ignoreCase = true))
+    val reading = state.readerContent != null
+    val hasContent = state.rendered && state.error.isBlank()
+    val canOpenReader = hasContent && (state.url.startsWith("http://", true) || state.url.startsWith("https://", true))
     Column(
-        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding()
+            .padding(horizontal = 16.dp).padding(bottom = 24.dp),
     ) {
-        Text("Osmium", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-        Text(
-            state.title.ifBlank { state.url.ifBlank { "Ready to explore" } },
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.padding(top = 16.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            MenuAction(if (state.bookmarked) OsmiumIcons.BookmarkFilled else OsmiumIcons.Bookmark, if (state.bookmarked) "Saved" else "Bookmark", Modifier.weight(1f), hasPage) { dispatch("toggle_bookmark", null) }
-            MenuAction(OsmiumIcons.Share, "Share", Modifier.weight(1f), hasPage) { dispatch("share", state.url) }
-            MenuAction(OsmiumIcons.Find, "Find", Modifier.weight(1f), hasPage) { dispatch("find", null) }
-            MenuAction(if (state.desktopMode) OsmiumIcons.Mobile else OsmiumIcons.Desktop, if (state.desktopMode) "Mobile" else "Desktop", Modifier.weight(1f), hasPage) { dispatch("desktop_mode", (!state.desktopMode).toString()) }
+        Row(Modifier.fillMaxWidth().padding(start = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    if (hasPage) "Page tools" else "Osmium", Modifier.semantics { heading() },
+                    style = MaterialTheme.typography.titleLargeEmphasized,
+                )
+                if (hasPage) {
+                    Text(
+                        urlHost(state.url), style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.StartEllipsis,
+                    )
+                }
+            }
+            IconButton(onClick = dismiss, modifier = Modifier.size(48.dp)) { Icon(OsmiumIcons.Close, "Close menu") }
         }
-        Spacer(Modifier.padding(top = 12.dp))
+        if (hasPage) {
+            PageActions(state, dispatch)
+            MenuRow(OsmiumIcons.Find, "Find on page", enabled = hasContent && !reading) { dispatch("find", null) }
+            MenuRow(OsmiumIcons.Article, if (reading) "Exit reader" else "Open in reader", enabled = reading || canOpenReader) {
+                dispatch(if (reading) "reader_close" else "reader_mode", null)
+            }
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp))
+                    .toggleable(value = state.desktopMode, role = Role.Switch) { dispatch("desktop_mode", it.toString()) }
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(OsmiumIcons.Desktop, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Desktop site", Modifier.weight(1f).padding(horizontal = 16.dp), style = MaterialTheme.typography.bodyLarge)
+                Switch(checked = state.desktopMode, onCheckedChange = null)
+            }
+            MenuRow(OsmiumIcons.Info, "Site information") { dispatch("site_info", null) }
+            MenuRow(OsmiumIcons.Copy, "Copy link") {
+                val clipboard = context.getSystemService(ClipboardManager::class.java)
+                clipboard?.setPrimaryClip(ClipData.newPlainText("Link", state.url))
+                if (clipboard != null && Build.VERSION.SDK_INT < 33) {
+                    Toast.makeText(context, "Link copied", Toast.LENGTH_SHORT).show()
+                }
+                dismiss()
+            }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        }
         MenuRow(OsmiumIcons.Add, "New tab") { dispatch("new_tab", null) }
-        MenuRow(if (state.loading) OsmiumIcons.Stop else OsmiumIcons.Reload, if (state.loading) "Stop loading" else "Reload page", enabled = hasPage) { dispatch("reload", null) }
-        MenuRow(OsmiumIcons.Copy, "Copy link", enabled = hasPage) {
-            clipboard?.setPrimaryClip(ClipData.newPlainText("Link", state.url))
-            Toast.makeText(context, "Link copied", Toast.LENGTH_SHORT).show()
-        }
-        MenuRow(OsmiumIcons.Find, "Open in reader", enabled = canOpenReader) { dispatch("reader_mode", null) }
-        HorizontalDivider(Modifier.padding(vertical = 7.dp), color = MaterialTheme.colorScheme.outlineVariant)
-        MenuRow(OsmiumIcons.Tabs, "Tabs", value = state.tabs.size.toString()) { dispatch("tabs", null) }
-        MenuRow(OsmiumIcons.Bookmark, "Bookmarks") { dispatch("bookmarks", null) }
-        MenuRow(OsmiumIcons.Download, "Media", value = state.media.size.takeIf { it > 0 }?.toString()) { dispatch("media", null) }
-        MenuRow(OsmiumIcons.History, "History") { dispatch("history", null) }
+        if (hasPage) MenuRow(OsmiumIcons.Home, "Home") { dispatch("home", null) }
         MenuRow(OsmiumIcons.Settings, "Settings") { dispatch("settings", null) }
-        MenuRow(OsmiumIcons.Shield, "Privacy") { dispatch("privacy", null) }
-        MenuRow(OsmiumIcons.Trash, "Clear browsing data") { confirmClear() }
-        MenuRow(OsmiumIcons.Info, "About Osmium") { dispatch("about", null) }
-        TextButton(onClick = dismiss, modifier = Modifier.align(Alignment.End).padding(top = 4.dp)) { Text("Done") }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PageActions(state: OsmiumUiState, dispatch: (String, String?) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        val stacked = maxWidth < 288.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            maxItemsInEachRow = if (stacked) 2 else 4,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            MenuAction(OsmiumIcons.Forward, "Forward", Modifier.weight(1f), enabled = state.canGoForward) {
+                dispatch("forward", null)
+            }
+            MenuAction(
+                if (state.loading) OsmiumIcons.Stop else OsmiumIcons.Reload,
+                if (state.loading) "Stop" else "Reload", Modifier.weight(1f),
+            ) { dispatch("reload", null) }
+            MenuAction(
+                if (state.bookmarked) OsmiumIcons.BookmarkFilled else OsmiumIcons.Bookmark,
+                if (state.bookmarked) "Saved" else "Bookmark",
+                Modifier.weight(1f).semantics {
+                    contentDescription = if (state.bookmarked) "Remove bookmark" else "Add bookmark"
+                },
+            ) { dispatch("toggle_bookmark", null) }
+            MenuAction(OsmiumIcons.Share, "Share", Modifier.weight(1f)) { dispatch("share", state.url) }
+        }
     }
 }
 
 @Composable
-private fun MenuAction(icon: ImageVector, label: String, modifier: Modifier, enabled: Boolean, onClick: () -> Unit) {
+private fun MenuAction(icon: ImageVector, label: String, modifier: Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     FilledTonalButton(
-        onClick = onClick,
-        modifier = modifier.heightIn(min = 66.dp),
-        enabled = enabled,
-        shape = RoundedCornerShape(20.dp),
-        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+        onClick = onClick, modifier = modifier.heightIn(min = 72.dp), enabled = enabled,
+        shape = RoundedCornerShape(20.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Icon(icon, null, modifier = Modifier.size(20.dp))
-            Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            Icon(icon, null)
+            Text(label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
         }
     }
 }
 
 @Composable
-private fun MenuRow(icon: ImageVector, title: String, value: String? = null, enabled: Boolean = true, onClick: () -> Unit) {
+private fun MenuRow(icon: ImageVector, title: String, enabled: Boolean = true, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(enabled = enabled, onClick = onClick).padding(horizontal = 12.dp),
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(21.dp))
-        Spacer(Modifier.width(14.dp))
-        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-        if (value != null) Text(value, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val disabled = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+        Icon(icon, null, tint = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else disabled)
+        Spacer(Modifier.width(16.dp))
+        Text(title, style = MaterialTheme.typography.bodyLarge, color = if (enabled) MaterialTheme.colorScheme.onSurface else disabled)
     }
 }

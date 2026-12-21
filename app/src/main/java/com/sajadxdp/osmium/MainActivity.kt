@@ -8,7 +8,7 @@ import android.content.res.Configuration
 import android.os.Looper
 import android.widget.Toast
 import androidx.activity.ComponentActivity
-import androidx.activity.OnBackPressedCallback
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.core.content.FileProvider
@@ -36,16 +36,11 @@ class MainActivity : ComponentActivity() {
     private var uiState by mutableStateOf(OsmiumUiState())
     private var fullScreen by mutableStateOf(false)
     private val checkingUpdates = AtomicBoolean(false)
-    private val exitFullScreenCallback = object : OnBackPressedCallback(false) {
-        override fun handleOnBackPressed() {
-            exitFullScreen()
-        }
-    }
     private val windowInsetsController by lazy {
         WindowInsetsControllerCompat(window, window.decorView)
     }
 
-    external fun nativeOnCreate(savedInstanceState: Bundle?): String
+    external fun nativeOnCreate(version: String): String
     external fun nativeOnResume()
     external fun nativeOnPause()
     external fun nativeOnDestroy()
@@ -57,9 +52,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         RustBrowserCore.ensureLoaded()
-        enableEdgeToEdge()
-        onBackPressedDispatcher.addCallback(this, exitFullScreenCallback)
-        applySnapshot(nativeOnCreate(savedInstanceState))
+        applySnapshot(nativeOnCreate(BuildConfig.VERSION_NAME))
+        // AndroidX reapplies this style from the decor view after each configuration
+        // change, including rotations and font changes. Respect the in-app override.
+        val bars = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) {
+            darkChrome(it.configuration)
+        }
+        enableEdgeToEdge(bars, bars)
         refreshMediaLibrary()
         gecko.applyBrowserPreferences(
             uiState.trackingProtection,
@@ -75,6 +74,7 @@ class MainActivity : ComponentActivity() {
                 state = uiState,
                 dispatch = ::dispatch,
                 browserView = gecko::view,
+                pageProgress = gecko::pageProgress,
                 fullScreen = fullScreen,
             )
         }
@@ -82,7 +82,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        updateSystemBarAppearance()
+        gecko.discardDetachedViews()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -118,8 +118,13 @@ class MainActivity : ComponentActivity() {
             uiState = uiState.copy(readerContent = null)
             return
         }
+        val navigation = uiState.navigation
+        navigation.navigate(action)?.let { next ->
+            if (next.panel == "media" && !navigation.inLibrary) refreshMediaLibrary()
+            uiState = uiState.copy(navigation = next)
+            return
+        }
         when (action) {
-            "media" -> refreshMediaLibrary()
             "media_open" -> {
                 openStoredMedia(payload, share = false)
                 return
@@ -133,10 +138,12 @@ class MainActivity : ComponentActivity() {
                 return
             }
         }
-        if (action == "navigate" || action == "back" || action == "forward" ||
-            action == "reload" || action == "open_link"
-        ) {
-            uiState = uiState.copy(readerContent = null)
+        when (action) {
+            "navigate", "search", "open_entry", "open_link", "open_link_new_tab", "home", "clear_data" ->
+                uiState = uiState.copy(navigation = BrowserNavigation(library = navigation.library), readerContent = null)
+            "new_tab", "select_tab" ->
+                uiState = uiState.copy(navigation = BrowserNavigation(library = navigation.library))
+            "back", "forward", "reload" -> uiState = uiState.copy(readerContent = null)
         }
         applySnapshot(nativeOnAction(action, payload))
     }
@@ -145,30 +152,33 @@ class MainActivity : ComponentActivity() {
         applySnapshot(nativeOnPageEvent(tabId, event, value, number, flag))
     }
 
+    internal fun onConnectionChanged(tabId: String) {
+        if (uiState.activeTabId == tabId) {
+            uiState = uiState.copy(secureConnection = gecko.connectionFor(tabId, uiState.url))
+        }
+    }
+
     fun onClearDataComplete(success: Boolean) {
         applySnapshot(nativeOnClearDataComplete(success))
     }
 
     private fun applySnapshot(snapshot: String) {
         if (snapshot.isBlank()) return
-        val next = runCatching { parseSnapshot(snapshot) }.getOrNull() ?: return
-        if (next == uiState) return
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            uiState = next
-            updateSystemBarAppearance()
-        } else if (!isFinishing && !isDestroyed) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
             runOnUiThread {
-                if (!isFinishing && !isDestroyed && uiState != next) {
-                    uiState = next
-                    updateSystemBarAppearance()
-                }
+                if (!isFinishing && !isDestroyed) applySnapshot(snapshot)
             }
+            return
         }
+        val current = uiState
+        val next = runCatching { parseSnapshot(snapshot, current) }.getOrNull() ?: return
+        if (next == current) return
+        uiState = next
+        if (next.theme != current.theme) updateSystemBarAppearance()
     }
 
-    private fun parseSnapshot(snapshot: String): OsmiumUiState {
+    private fun parseSnapshot(snapshot: String, current: OsmiumUiState): OsmiumUiState {
         val root = JSONObject(snapshot)
-        val current = uiState
         val textSize = root.optDouble("textSize", current.textSize.toDouble())
             .toFloat()
             .takeIf { it.isFinite() }
@@ -179,12 +189,12 @@ class MainActivity : ComponentActivity() {
             activeTabId == current.activeTabId && url == current.url
         }
         return OsmiumUiState(
-            panel = root.optString("panel", current.panel),
+            navigation = current.navigation,
+            secureConnection = gecko.connectionFor(activeTabId, url),
             activeTabId = activeTabId,
             url = url,
             title = root.optString("title", current.title),
             loading = root.optBoolean("loading", current.loading),
-            progress = root.optInt("progress", current.progress).coerceIn(0, 100),
             canGoBack = root.optBoolean("canGoBack", current.canGoBack),
             canGoForward = root.optBoolean("canGoForward", current.canGoForward),
             bookmarked = root.optBoolean("bookmarked", current.bookmarked),
@@ -270,7 +280,6 @@ class MainActivity : ComponentActivity() {
     fun updateFullScreen(enabled: Boolean) {
         if (fullScreen != enabled) {
             fullScreen = enabled
-            exitFullScreenCallback.isEnabled = enabled
             if (enabled) {
                 windowInsetsController.systemBarsBehavior =
                     WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -283,13 +292,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun darkChrome(configuration: Configuration): Boolean = when (uiState.theme) {
+        "light" -> false
+        "dark" -> true
+        else -> configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+    }
+
     private fun updateSystemBarAppearance() {
-        val dark = when (uiState.theme) {
-            "light" -> false
-            "dark" -> true
-            else -> resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
-                Configuration.UI_MODE_NIGHT_YES
-        }
+        val dark = darkChrome(resources.configuration)
         windowInsetsController.isAppearanceLightStatusBars = !dark
         windowInsetsController.isAppearanceLightNavigationBars = !dark
     }

@@ -8,6 +8,8 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.webkit.MimeTypeMap
 import android.webkit.URLUtil
+import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.mutableIntStateOf
 import java.io.File
 import java.io.InputStream
 import kotlinx.coroutines.Dispatchers
@@ -30,13 +32,32 @@ internal class GeckoBrowserBridge(private val activity: MainActivity) {
     private val runtime get() = (activity.application as OsmiumApplication).runtime
     private val sessions = LinkedHashMap<String, GeckoSession>()
     private val views = LinkedHashMap<String, GeckoView>()
+    private val loadProgress = mutableMapOf<String, MutableIntState>()
     private var trackingProtection = activity.currentTrackingProtection()
     private var fullAccessibilityTree = activity.currentFullAccessibilityTree()
     private val desktopModes = mutableMapOf<String, Boolean>()
     private val tabUrls = mutableMapOf<String, String>()
-    private val finderQueries = mutableMapOf<String, String>()
+    private val finderRequests = mutableMapOf<String, FindRequest>()
+    private val connections = mutableMapOf<String, Connection>()
     private var activeId: String? = null
 
+    private class FindRequest(val query: String)
+
+    private class Connection(val origin: Uri, val secure: Boolean)
+
+    // A security callback may precede a redirect's location callback. Never lend
+    // the previous origin's lock to the address currently shown in the toolbar.
+    fun connectionFor(tabId: String, url: String): Boolean? {
+        val connection = connections[tabId] ?: return null
+        val page = Uri.parse(url)
+        if (!page.scheme.equals(connection.origin.scheme, ignoreCase = true) ||
+            !page.host.equals(connection.origin.host, ignoreCase = true) ||
+            page.port != connection.origin.port
+        ) return null
+        return connection.secure
+    }
+
+    fun pageProgress(tabId: String): Float = (loadProgress[tabId]?.intValue ?: 0) / 100f
 
     fun view(tabId: String): GeckoView {
         views[tabId]?.let { return it }
@@ -45,6 +66,19 @@ internal class GeckoBrowserBridge(private val activity: MainActivity) {
         views[tabId] = view
         if (activeId == tabId) session.apply { setActive(true); setFocused(true) }
         return view
+    }
+
+    // Detached SurfaceViews miss window resizes and can reattach with their old buffer
+    // dimensions. Keep the live page and its scroll position, not the stale view.
+    fun discardDetachedViews() {
+        val iterator = views.values.iterator()
+        while (iterator.hasNext()) {
+            val view = iterator.next()
+            if (!view.isAttachedToWindow) {
+                view.releaseSession()
+                iterator.remove()
+            }
+        }
     }
 
     private fun createSession(tabId: String): GeckoSession {
@@ -56,13 +90,16 @@ internal class GeckoBrowserBridge(private val activity: MainActivity) {
             applyDesktopMode(desktopModes[tabId] == true)
         }
         sessions[tabId] = session
-        attachDelegates(tabId, session)
+        val progress = loadProgress.getOrPut(tabId) { mutableIntStateOf(0) }
+        progress.intValue = 0
+        attachDelegates(tabId, session, progress)
         session.open(runtime)
         return session
     }
 
     private fun reopenSession(tabId: String): GeckoSession {
         val previous = sessions.remove(tabId)
+        connections.remove(tabId)
         views[tabId]?.releaseSession()
         previous?.let { session ->
             session.setFocused(false)
@@ -79,7 +116,9 @@ internal class GeckoBrowserBridge(private val activity: MainActivity) {
     fun navigate(tabId: String, url: String) {
         if (url.isBlank()) return
         tabUrls[tabId] = url
+        connections.remove(tabId)
         val session = sessions[tabId]?.takeIf { it.isOpen } ?: reopenSession(tabId)
+        loadProgress[tabId]?.intValue = 0
         runCatching { session.loadUri(url) }.onFailure {
             activity.showToast("Could not open this link")
         }
@@ -149,8 +188,7 @@ internal class GeckoBrowserBridge(private val activity: MainActivity) {
         if (tabId == null) return
         val existing = sessions[tabId]
         val session = existing ?: if (!url.isNullOrBlank()) {
-            view(tabId)
-            sessions[tabId]
+            createSession(tabId)
         } else {
             null
         }
@@ -181,7 +219,9 @@ internal class GeckoBrowserBridge(private val activity: MainActivity) {
         if (activeId == tabId) activeId = null
         desktopModes.remove(tabId)
         tabUrls.remove(tabId)
-        finderQueries.remove(tabId)
+        finderRequests.remove(tabId)
+        loadProgress.remove(tabId)
+        connections.remove(tabId)
         val session = sessions.remove(tabId)
         val view = views.remove(tabId)
         if (session == null && view == null) return
@@ -215,24 +255,19 @@ internal class GeckoBrowserBridge(private val activity: MainActivity) {
 
     fun findGecko(tabId: String, query: String) {
         val session = sessions[tabId] ?: return
-        finderQueries[tabId] = query
         find(session, tabId, query, GeckoSession.FINDER_FIND_FORWARD)
     }
 
     fun findNextGecko(tabId: String, forward: Boolean) {
         val session = sessions[tabId] ?: return
-        val query = finderQueries[tabId].orEmpty()
-        if (query.isEmpty()) {
-            activity.onPageEvent(tabId, RustBrowserCore.PAGE_FINDER_RESULT, null, 0, false)
-        } else {
-            val flags = if (forward) GeckoSession.FINDER_FIND_FORWARD
-            else GeckoSession.FINDER_FIND_BACKWARDS
-            find(session, tabId, query, flags)
-        }
+        val query = finderRequests[tabId]?.query ?: return
+        val flags = if (forward) GeckoSession.FINDER_FIND_FORWARD
+        else GeckoSession.FINDER_FIND_BACKWARDS
+        find(session, tabId, query, flags)
     }
 
     fun clearGeckoFinder(tabId: String) {
-        finderQueries.remove(tabId)
+        finderRequests.remove(tabId)
         runCatching { sessions[tabId]?.finder?.clear() }
     }
 
@@ -286,7 +321,7 @@ internal class GeckoBrowserBridge(private val activity: MainActivity) {
     }
 
     fun closeAll() {
-        val ids = sessions.keys + views.keys + desktopModes.keys + tabUrls.keys + finderQueries.keys
+        val ids = sessions.keys + views.keys + desktopModes.keys + tabUrls.keys
         ids.toList().forEach(::close)
         activeId = null
     }
@@ -305,15 +340,18 @@ internal class GeckoBrowserBridge(private val activity: MainActivity) {
     }
 
     private fun find(session: GeckoSession, tabId: String, query: String, flags: Int) {
-        if (query.isEmpty()) {
-            session.finder.clear()
-            activity.onPageEvent(tabId, RustBrowserCore.PAGE_FINDER_RESULT, null, 0, false)
-            return
+        val request = FindRequest(query)
+        finderRequests[tabId] = request
+        fun isCurrent() = sessions[tabId] === session && finderRequests[tabId] === request
+        fun reportFailure() {
+            if (isCurrent()) {
+                activity.onPageEvent(tabId, RustBrowserCore.PAGE_FINDER_RESULT, null, 0, false)
+            }
         }
         runCatching { session.finder.find(query, flags) }.onSuccess { result ->
             result.accept(
                 { found ->
-                    if (sessions[tabId] === session) {
+                    if (isCurrent()) {
                         activity.onPageEvent(
                             tabId,
                             RustBrowserCore.PAGE_FINDER_RESULT,
@@ -323,21 +361,11 @@ internal class GeckoBrowserBridge(private val activity: MainActivity) {
                         )
                     }
                 },
-                {
-                    if (sessions[tabId] === session) {
-                        activity.onPageEvent(tabId, RustBrowserCore.PAGE_FINDER_RESULT, null, 0, false)
-                    }
-                },
+                { reportFailure() },
             )
         }.onFailure {
-            activity.onPageEvent(tabId, RustBrowserCore.PAGE_FINDER_RESULT, null, 0, false)
+            activity.window.decorView.post { reportFailure() }
         }
-    }
-
-    private fun resetFinder(session: GeckoSession, tabId: String) {
-        finderQueries.remove(tabId)
-        runCatching { session.finder.clear() }
-        activity.onPageEvent(tabId, RustBrowserCore.PAGE_FINDER_RESULT, null, 0, false)
     }
 
     private fun rememberUrl(tabId: String, url: String?) {
@@ -345,19 +373,40 @@ internal class GeckoBrowserBridge(private val activity: MainActivity) {
         if (url != "about:blank" || tabUrls[tabId].isNullOrBlank()) tabUrls[tabId] = url
     }
 
-    private fun attachDelegates(tabId: String, session: GeckoSession) {
+    private fun attachDelegates(tabId: String, session: GeckoSession, load: MutableIntState) {
         session.setProgressDelegate(object : GeckoSession.ProgressDelegate {
             override fun onPageStart(session: GeckoSession, url: String) {
+                if (sessions[tabId] !== session) return
+                load.intValue = 0
+                connections.remove(tabId)
                 rememberUrl(tabId, url)
-                resetFinder(session, tabId)
+                clearGeckoFinder(tabId)
                 activity.onPageEvent(tabId, RustBrowserCore.PAGE_START, url, 0, false)
             }
 
+            override fun onSecurityChange(
+                session: GeckoSession,
+                securityInfo: GeckoSession.ProgressDelegate.SecurityInformation,
+            ) {
+                if (sessions[tabId] !== session) return
+                val origin = securityInfo.origin?.let(Uri::parse)
+                if (origin == null || origin.host.isNullOrEmpty()) {
+                    connections.remove(tabId)
+                } else {
+                    val verified = securityInfo.isSecure && !securityInfo.isException &&
+                        securityInfo.mixedModeActive != GeckoSession.ProgressDelegate.SecurityInformation.CONTENT_LOADED &&
+                        securityInfo.mixedModePassive != GeckoSession.ProgressDelegate.SecurityInformation.CONTENT_LOADED
+                    connections[tabId] = Connection(origin, verified)
+                }
+                activity.onConnectionChanged(tabId)
+            }
+
             override fun onProgressChange(session: GeckoSession, progress: Int) {
-                activity.onPageEvent(tabId, RustBrowserCore.PAGE_PROGRESS, null, progress, false)
+                if (sessions[tabId] === session) load.intValue = progress.coerceIn(0, 100)
             }
 
             override fun onPageStop(session: GeckoSession, success: Boolean) {
+                if (sessions[tabId] !== session) return
                 activity.onPageEvent(tabId, RustBrowserCore.PAGE_STOP, null, 0, success)
             }
         })
@@ -379,7 +428,7 @@ internal class GeckoBrowserBridge(private val activity: MainActivity) {
             }
 
             override fun onFullScreen(session: GeckoSession, fullScreen: Boolean) {
-                activity.updateFullScreen(fullScreen)
+                if (sessions[tabId] === session && tabId == activeId) activity.updateFullScreen(fullScreen)
             }
 
             override fun onCrash(session: GeckoSession) {
@@ -436,6 +485,8 @@ internal class GeckoBrowserBridge(private val activity: MainActivity) {
                 uri: String?,
                 error: WebRequestError,
             ): GeckoResult<String?> {
+                if (sessions[tabId] !== session) return GeckoResult.fromValue(null)
+                connections.remove(tabId)
                 activity.onPageEvent(tabId, RustBrowserCore.PAGE_ERROR, loadErrorMessage(error.code), 0, false)
                 return GeckoResult.fromValue(null)
             }

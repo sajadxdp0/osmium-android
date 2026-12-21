@@ -2,19 +2,13 @@ package com.sajadxdp.osmium
 
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.foundation.verticalScroll
@@ -34,21 +28,21 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.mozilla.geckoview.GeckoView
 
 @Immutable
 data class OsmiumUiState(
-    val panel: String = "browser",
+    val navigation: BrowserNavigation = BrowserNavigation(),
+    val secureConnection: Boolean? = null,
     val activeTabId: String = "",
     val url: String = "",
     val title: String = "",
     val loading: Boolean = false,
-    val progress: Int = 0,
     val canGoBack: Boolean = false,
     val canGoForward: Boolean = false,
     val bookmarked: Boolean = false,
@@ -57,7 +51,7 @@ data class OsmiumUiState(
     val history: List<OsmiumEntry> = emptyList(),
     val searchEngine: String = "DuckDuckGo",
     val updateStatus: String = "",
-    val version: String = "0.7.2",
+    val version: String = BuildConfig.VERSION_NAME,
     val error: String = "",
     val rendered: Boolean = false,
     val desktopMode: Boolean = false,
@@ -72,7 +66,9 @@ data class OsmiumUiState(
     val checkingUpdates: Boolean = false,
     val readerContent: String? = null,
     val media: List<OsmiumMedia> = emptyList(),
-)
+) {
+    val panel: String get() = navigation.panel
+}
 
 @Immutable
 data class OsmiumTab(
@@ -104,6 +100,7 @@ fun OsmiumApp(
     state: OsmiumUiState,
     dispatch: (String, String?) -> Unit,
     browserView: (String) -> GeckoView,
+    pageProgress: (String) -> Float,
     fullScreen: Boolean = false,
 ) {
     val systemDark = LocalConfiguration.current.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
@@ -113,67 +110,75 @@ fun OsmiumApp(
         else -> systemDark
     }
     var clearConfirm by remember { mutableStateOf(false) }
-    var menuOpen by remember { mutableStateOf(false) }
-    var siteInfoOpen by remember { mutableStateOf(false) }
+    var menuOpen by remember(state.activeTabId, state.panel) { mutableStateOf(false) }
+    var siteInfoOpen by remember(state.activeTabId, state.panel) { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
+    val panels = rememberSaveableStateHolder()
     val uiDispatch: (String, String?) -> Unit = { action, payload ->
-        if (action == "clear_data") clearConfirm = true else dispatch(action, payload)
+        when (action) {
+            "clear_data" -> clearConfirm = true
+            "site_info" -> siteInfoOpen = true
+            else -> dispatch(action, payload)
+        }
     }
-    BackHandler { dispatch(if (fullScreen) "exit_fullscreen" else "system_back", null) }
-    BackHandler(enabled = state.readerContent != null && state.panel == "browser") {
-        dispatch("reader_close", null)
-    }
-    BackHandler(enabled = menuOpen || siteInfoOpen || clearConfirm) {
-        menuOpen = false
-        siteInfoOpen = false
-        clearConfirm = false
+    val browsing = state.panel == "browser"
+    BackHandler(
+        enabled = fullScreen || (browsing && (state.readerContent != null || state.findVisible ||
+            state.canGoBack || state.url.isNotBlank() || state.tabs.size > 1)),
+    ) {
+        val action = when {
+            fullScreen -> "exit_fullscreen"
+            state.readerContent != null -> "reader_close"
+            else -> "system_back"
+        }
+        dispatch(action, null)
     }
 
     OsmiumTheme(darkTheme = dark) {
-        Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
-            val insets = WindowInsets.safeDrawing.asPaddingValues()
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .then(if (fullScreen) Modifier else Modifier.padding(insets)),
-            ) {
-                AnimatedContent(
-                    targetState = state.panel,
-                    label = "browser panel",
-                    modifier = Modifier.weight(1f),
-                ) { panel ->
-                    when (panel) {
-                        "browser" -> BrowserContent(state, uiDispatch, browserView, { menuOpen = true }, { siteInfoOpen = true }, fullScreen)
-                        "tabs" -> TabsPanel(state, uiDispatch)
-                        "bookmarks" -> EntriesPanel("Bookmarks", "Saved on this device", state.bookmarks, OsmiumIcons.Bookmark, uiDispatch)
-                        "history" -> EntriesPanel("History", "Your recent visits", state.history, OsmiumIcons.History, uiDispatch, action = "history")
-                        "media" -> MediaPanel(state.media, uiDispatch)
-                        "settings" -> SettingsPanel(state, uiDispatch)
-                        "about" -> AboutPanel(state, uiDispatch)
-                        "privacy" -> PrivacyPanel(state, uiDispatch)
-                        else -> BrowserContent(state, uiDispatch, browserView, { menuOpen = true }, { siteInfoOpen = true }, fullScreen)
+        Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxSize()) {
+            AdaptiveShell(state, fullScreen, browsing && editing, onSelect = { dispatch(it, null) }) { tabletop ->
+                BackPreview(state.panel, onCommit = { dispatch("close_panel", null) }) {
+                    if (browsing) {
+                        BrowserContent(
+                            state, uiDispatch, browserView, pageProgress,
+                            openMenu = { menuOpen = true },
+                            openSiteInfo = { siteInfoOpen = true },
+                            fullScreen = fullScreen,
+                            onAddressEditingChange = { editing = it },
+                            tabletopHeight = tabletop,
+                        )
+                    } else {
+                        val destination = if (state.navigation.inLibrary) "library" else state.panel
+                        panels.SaveableStateProvider(destination) {
+                            when (destination) {
+                                "tabs" -> TabsPanel(state, uiDispatch)
+                                "library" -> LibraryPanel(state, uiDispatch)
+                                "settings" -> SettingsPanel(state, uiDispatch)
+                                "about" -> AboutPanel(state, uiDispatch)
+                                "privacy" -> PrivacyPanel(state, uiDispatch)
+                            }
+                        }
                     }
-                }
-                AnimatedVisibility(
-                    visible = state.panel == "browser" && !fullScreen,
-                    enter = fadeIn(),
-                    exit = fadeOut(),
-                ) {
-                    BottomBar(state, uiDispatch)
                 }
             }
 
+            val sheetShape = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp)
             if (menuOpen) {
-                val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
+                val sheetState = rememberBottomSheetState(
+                    initialValue = SheetValue.Hidden,
+                    enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+                )
                 ModalBottomSheet(
                     onDismissRequest = { menuOpen = false },
                     sheetState = sheetState,
+                    shape = sheetShape,
+                    modifier = Modifier.sheetPane(),
                     containerColor = MaterialTheme.colorScheme.surfaceContainer,
                 ) {
                     MenuSheet(
                         state = state,
                         dismiss = { menuOpen = false },
                         dispatch = { action, payload -> menuOpen = false; uiDispatch(action, payload) },
-                        confirmClear = { menuOpen = false; clearConfirm = true },
                     )
                 }
             }
@@ -182,6 +187,8 @@ fun OsmiumApp(
                 ModalBottomSheet(
                     onDismissRequest = { siteInfoOpen = false },
                     sheetState = sheetState,
+                    shape = sheetShape,
+                    modifier = Modifier.sheetPane(),
                     containerColor = MaterialTheme.colorScheme.surfaceContainer,
                 ) {
                     SiteInfoSheet(state, uiDispatch) { siteInfoOpen = false }
@@ -209,30 +216,31 @@ fun OsmiumApp(
 @Composable
 private fun SiteInfoSheet(state: OsmiumUiState, dispatch: (String, String?) -> Unit, dismiss: () -> Unit) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 24.dp).padding(bottom = 28.dp)) {
-        Text("Site information", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-        Text(urlHost(state.url).ifBlank { "No site open" }, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.padding(top = 20.dp))
-        SettingSwitch(
-            "Tracking protection",
-            if (state.trackingProtection) "Blocks known trackers, cryptominers, and fingerprinting." else "Disabled for new and active browsing sessions.",
-            state.trackingProtection,
-        ) { dispatch("tracking_protection", it.toString()) }
-        Spacer(Modifier.padding(top = 10.dp))
+        Text("Site information", style = MaterialTheme.typography.titleLargeEmphasized)
+        Text(
+            text = android.net.Uri.parse(state.url).authority.orEmpty().substringAfterLast('@'),
+            style = MaterialTheme.typography.bodyLarge.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.padding(top = 16.dp))
+        val verified = state.secureConnection == true && state.error.isBlank() && state.rendered
         SettingTile(
-            OsmiumIcons.Lock,
+            if (verified) OsmiumIcons.Lock else OsmiumIcons.Info,
             "Connection",
             when {
-                state.url.isBlank() -> "Enter an address to visit a site"
-                !state.rendered || state.error.isNotBlank() -> when (urlScheme(state.url)) {
-                    "https" -> "HTTPS requested; connection security is not confirmed"
-                    "http" -> "HTTP requested; the page did not finish loading"
-                    else -> "Connection security is not confirmed"
-                }
-                urlScheme(state.url) == "https" -> "Encrypted with HTTPS"
-                urlScheme(state.url) == "http" -> "Not encrypted — avoid sending sensitive information"
-                else -> "Internal browser page"
+                verified -> "Gecko verified the encrypted connection to this site."
+                state.error.isNotBlank() -> state.error
+                state.secureConnection == false || urlScheme(state.url) == "http" ->
+                    "Not secure. Avoid sending sensitive information."
+                else -> "Connection security has not been confirmed."
             },
         )
+        Spacer(Modifier.padding(top = 8.dp))
+        SettingSwitch(
+            "Tracking protection for all sites",
+            if (state.trackingProtection) "Blocks known trackers, cryptominers, and fingerprinting." else "Disabled for all browsing sessions.",
+            state.trackingProtection,
+        ) { dispatch("tracking_protection", it.toString()) }
         Text(
             "Camera, microphone, location, and other site permissions are denied by default. Search queries go to ${state.searchEngine}.",
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 18.dp),
