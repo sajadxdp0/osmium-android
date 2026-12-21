@@ -240,6 +240,7 @@ class MainActivity : ComponentActivity() {
                     loading = tab.optBoolean("loading"),
                     desktopMode = tab.optBoolean("desktopMode"),
                     groupName = tab.optString("groupName").takeIf { it.isNotBlank() },
+                    returnTo = tab.optString("returnTo").takeIf { it.isNotEmpty() },
                 ),
             )
         }
@@ -308,6 +309,13 @@ class MainActivity : ComponentActivity() {
         val dark = darkChrome(resources.configuration)
         windowInsetsController.isAppearanceLightStatusBars = !dark
         windowInsetsController.isAppearanceLightNavigationBars = !dark
+    }
+
+    internal fun reserveWindow(parentId: String, uri: String): String? {
+        if (uiState.activeTabId != parentId || uiState.panel != "browser" || isFinishing || isDestroyed) return null
+        if (fullScreen) exitFullScreen()
+        applySnapshot(nativeOnAction("open_window", uri))
+        return uiState.activeTabId.takeUnless { it == parentId }
     }
 
     fun openLink(url: String) {

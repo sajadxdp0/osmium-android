@@ -628,6 +628,8 @@ struct TabSnapshot<'a> {
     active: bool,
     desktop_mode: bool,
     group_name: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    return_to: Option<&'a str>,
     loading: bool,
 }
 
@@ -686,6 +688,7 @@ fn snapshot(app: &mut NativeApp, collections: Collections) -> String {
                     active: tab.id == app.browser.active_id,
                     desktop_mode: tab.desktop_mode,
                     group_name: tab.group_name.as_deref().unwrap_or(""),
+                    return_to: tab.return_to.as_deref(),
                     loading: tab.loading,
                 })
                 .collect()
@@ -840,6 +843,12 @@ fn invoke_action<'local>(
                 }
                 app.prepare_navigation();
                 call_string_method(env, activity, "backGecko", &id)?;
+            } else if app
+                .browser
+                .current()
+                .is_some_and(|tab| tab.return_to.is_some())
+            {
+                close_tab(env, activity, app, &id)?;
             } else if let Some(tab) = app.browser.current().filter(|tab| !tab.url.is_empty()) {
                 if app.find.is_active() {
                     clear_gecko_finder(env, activity, &tab.id)?;
@@ -1120,6 +1129,20 @@ fn invoke_action<'local>(
                 }
             }
         }
+        "open_window" => {
+            // Gecko owns this navigation. Replaying the URI here would discard
+            // the form body and disconnect the new window from its opener.
+            if let Some(uri) = payload {
+                if app.browser.open_window(uri) {
+                    if app.find.is_active() {
+                        clear_gecko_finder(env, activity, &id)?;
+                    }
+                    app.reset_finder();
+                    call_string_method(env, activity, "activateGeckoTab", &app.browser.active_id)?;
+                    persist(env, activity, app)?;
+                }
+            }
+        }
         "open_link" | "open_link_new_tab" => {
             let had_finder = app.find.is_active();
             let url = if action == "open_link_new_tab" {
@@ -1387,7 +1410,7 @@ pub extern "system" fn Java_com_sajadxdp_osmium_MainActivity_nativeOnAction<'loc
         | "clear_data" => Collections::All,
         "navigate" | "open_entry" | "search" | "back" | "system_back" | "home" | "new_tab"
         | "select_tab" | "close_tab" | "close_all_tabs" | "set_tab_group" | "desktop_mode"
-        | "open_link" | "open_link_new_tab" => Collections::Tabs,
+        | "open_link" | "open_link_new_tab" | "open_window" => Collections::Tabs,
         _ => Collections::None,
     };
     app_result(
@@ -1735,6 +1758,45 @@ mod tests {
         assert!(!bookmarked(&mut app));
         assert_eq!(app.toggle_bookmark(), super::BookmarkToggle::Added);
         assert!(bookmarked(&mut app));
+    }
+
+    #[test]
+    fn child_windows_return_to_the_actual_opener_not_the_previous_tab() {
+        let mut app = test_app(&["https://editor.test", "https://other.test"]);
+        let original = app.browser.active_id.clone();
+        assert!(!app.browser.open_window("javascript:alert(1)"));
+        assert_eq!(app.browser.tabs.len(), 2);
+        assert!(app.browser.open_window("https://review.test/confirm"));
+        let review = app.browser.active_id.clone();
+        let delta: serde_json::Value =
+            serde_json::from_str(&snapshot(&mut app, Collections::Tabs)).unwrap();
+        assert_eq!(delta["tabs"][2]["returnTo"], original);
+        assert!(app.browser.open_window("about:blank"));
+        let nested = app.browser.active_id.clone();
+        assert!(app.close_tab(&nested));
+        assert_eq!(app.browser.active_id, review);
+        assert!(app.close_tab(&review));
+        assert_eq!(app.browser.active_id, original);
+    }
+
+    #[test]
+    fn closing_or_resetting_a_parent_severs_live_window_links() {
+        for reset in [true, false] {
+            let mut app = test_app(&["https://editor.test", "https://other.test"]);
+            let parent = app.browser.active_id.clone();
+            assert!(app.browser.open_window("https://review.test"));
+            let child = app.browser.active_id.clone();
+            if reset {
+                app.select_tab(&parent);
+                app.go_home();
+                app.select_tab(&child);
+            } else {
+                app.close_tab(&parent);
+            }
+            assert!(app.browser.current().unwrap().return_to.is_none());
+            app.close_tab(&child);
+            assert_eq!(app.browser.current().unwrap().url, "https://other.test");
+        }
     }
 
     #[test]

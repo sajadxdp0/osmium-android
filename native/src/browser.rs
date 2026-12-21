@@ -18,6 +18,8 @@ pub struct Tab {
     pub rendered: bool,
     pub desktop_mode: bool,
     pub group_name: Option<String>,
+    // Live window relationship only. A restored URL has no script opener.
+    pub(crate) return_to: Option<String>,
 }
 
 impl Tab {
@@ -33,6 +35,7 @@ impl Tab {
             rendered: false,
             desktop_mode: false,
             group_name: None,
+            return_to: None,
         }
     }
 
@@ -239,7 +242,7 @@ impl BrowserState {
         let id = self.allocate_tab_id();
         self.tabs.push(Tab::new(id.clone(), String::new()));
         self.active_id = id;
-        self.current().expect("new tab is active")
+        self.tabs.last().expect("just inserted a tab")
     }
 
     pub fn select_tab(&mut self, id: &str) -> bool {
@@ -257,12 +260,14 @@ impl BrowserState {
             return false;
         };
         let was_active = self.active_id == id;
-        self.tabs.remove(index);
+        let removed = self.tabs.remove(index);
+        Self::unlink_children(&mut self.tabs, id);
         if self.tabs.is_empty() {
             self.new_tab();
         } else if was_active {
-            self.active_id
-                .clone_from(&self.tabs[index.min(self.tabs.len() - 1)].id);
+            self.active_id = removed
+                .return_to
+                .unwrap_or_else(|| self.tabs[index.min(self.tabs.len() - 1)].id.clone());
         }
         true
     }
@@ -288,8 +293,18 @@ impl BrowserState {
         Some(url)
     }
 
+    fn unlink_children(tabs: &mut [Tab], parent: &str) {
+        for tab in tabs {
+            if tab.return_to.as_deref() == Some(parent) {
+                tab.return_to = None;
+            }
+        }
+    }
+
     pub fn go_home(&mut self) {
+        Self::unlink_children(&mut self.tabs, &self.active_id);
         if let Some(tab) = self.current_mut() {
+            tab.return_to = None;
             tab.url.clear();
             tab.title.clear();
             tab.loading = false;
@@ -360,6 +375,23 @@ impl BrowserState {
         self.new_tab();
         self.current_mut()?.start_navigation(&url);
         Some(url)
+    }
+
+    pub(crate) fn open_window(&mut self, input: &str) -> bool {
+        let url = if input.is_empty() || input == "about:blank" {
+            "about:blank".to_owned()
+        } else if let Some(url) = validate_link(input) {
+            url
+        } else {
+            return false;
+        };
+        let parent = self.active_id.clone();
+        self.new_tab();
+        let child = self.tabs.last_mut().expect("just inserted a tab");
+        child.return_to = Some(parent);
+        child.url = url;
+        child.loading = true;
+        true
     }
 
     pub fn toggle_bookmark(&mut self) -> BookmarkToggle {

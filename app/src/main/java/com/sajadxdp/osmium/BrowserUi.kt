@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -57,6 +58,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -100,6 +102,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import org.mozilla.geckoview.GeckoView
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun BrowserContent(
     state: OsmiumUiState,
@@ -115,6 +118,7 @@ internal fun BrowserContent(
     val tabletop = !fullScreen && tabletopHeight > 0.dp
     val dockOnTop = !tabletop && (LocalPaneWidth.current >= 600.dp || LocalWindowInfo.current.containerDpSize.height < 480.dp)
     val ime = WindowInsets.ime.exclude(WindowInsets.systemBars)
+    val imeTarget = WindowInsets.imeAnimationTarget.exclude(WindowInsets.systemBars)
     val hingeGap = LocalHingeGap.current
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -193,7 +197,13 @@ internal fun BrowserContent(
         val pageHeight = if (split) aboveHinge else (usableHeight - dock.height).coerceAtLeast(0)
         val viewportHeight = if (editing && !tabletop) (constraints.maxHeight - dock.height).coerceAtLeast(0) else pageHeight
         val page = viewport.measure(Constraints.fixed(width, viewportHeight))
-        val available = if (split) dockY - belowHinge else pageHeight
+        // Measure suggestions against the settled keyboard height while it rises.
+        // Only their position needs to follow each frame of the inset animation.
+        val available = when {
+            split -> dockY - belowHinge
+            editing && !tabletop -> pageHeight - (imeTarget.getBottom(this) - keyboardHeight).coerceAtLeast(0)
+            else -> pageHeight
+        }
         // In compact landscape the IME can leave less than one row plus list insets.
         // Keep the editor usable; the list returns as soon as the keyboard retracts.
         val results = if (editing && available >= 80.dp.roundToPx()) {
@@ -255,7 +265,8 @@ private fun BrowserViewport(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun PageProgress(rendered: Boolean, modifier: Modifier, progress: () -> Float) {
-    if (progress() > 0f) {
+    val started by remember(progress) { derivedStateOf { progress() > 0f } }
+    if (started) {
         LinearProgressIndicator(
             progress = progress,
             modifier = modifier.fillMaxWidth().height(4.dp),

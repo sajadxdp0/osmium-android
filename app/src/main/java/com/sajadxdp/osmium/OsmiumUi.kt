@@ -79,6 +79,7 @@ data class OsmiumTab(
     val loading: Boolean = false,
     val desktopMode: Boolean = false,
     val groupName: String? = null,
+    val returnTo: String? = null,
 )
 
 @Immutable
@@ -93,6 +94,8 @@ data class OsmiumMedia(
     val sizeBytes: Long,
     val modifiedAt: Long,
 )
+
+private enum class PageSheet { Menu, SiteInfo, Verification }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -110,14 +113,14 @@ fun OsmiumApp(
         else -> systemDark
     }
     var clearConfirm by remember { mutableStateOf(false) }
-    var menuOpen by remember(state.activeTabId, state.panel) { mutableStateOf(false) }
-    var siteInfoOpen by remember(state.activeTabId, state.panel) { mutableStateOf(false) }
+    var sheet by remember(state.activeTabId, state.panel) { mutableStateOf<PageSheet?>(null) }
     var editing by remember { mutableStateOf(false) }
     val panels = rememberSaveableStateHolder()
     val uiDispatch: (String, String?) -> Unit = { action, payload ->
         when (action) {
             "clear_data" -> clearConfirm = true
-            "site_info" -> siteInfoOpen = true
+            "site_info" -> sheet = PageSheet.SiteInfo
+            "verification_help" -> sheet = PageSheet.Verification
             else -> dispatch(action, payload)
         }
     }
@@ -141,8 +144,8 @@ fun OsmiumApp(
                     if (browsing) {
                         BrowserContent(
                             state, uiDispatch, browserView, pageProgress,
-                            openMenu = { menuOpen = true },
-                            openSiteInfo = { siteInfoOpen = true },
+                            openMenu = { sheet = PageSheet.Menu },
+                            openSiteInfo = { sheet = PageSheet.SiteInfo },
                             fullScreen = fullScreen,
                             onAddressEditingChange = { editing = it },
                             tabletopHeight = tabletop,
@@ -162,36 +165,30 @@ fun OsmiumApp(
                 }
             }
 
-            val sheetShape = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp)
-            if (menuOpen) {
+            sheet?.let { current ->
+                val dismiss = { sheet = null }
                 val sheetState = rememberBottomSheetState(
                     initialValue = SheetValue.Hidden,
                     enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
                 )
                 ModalBottomSheet(
-                    onDismissRequest = { menuOpen = false },
+                    onDismissRequest = dismiss,
                     sheetState = sheetState,
-                    shape = sheetShape,
+                    shape = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp),
                     modifier = Modifier.sheetPane(),
                     containerColor = MaterialTheme.colorScheme.surfaceContainer,
                 ) {
-                    MenuSheet(
-                        state = state,
-                        dismiss = { menuOpen = false },
-                        dispatch = { action, payload -> menuOpen = false; uiDispatch(action, payload) },
-                    )
-                }
-            }
-            if (siteInfoOpen) {
-                val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
-                ModalBottomSheet(
-                    onDismissRequest = { siteInfoOpen = false },
-                    sheetState = sheetState,
-                    shape = sheetShape,
-                    modifier = Modifier.sheetPane(),
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                ) {
-                    SiteInfoSheet(state, uiDispatch) { siteInfoOpen = false }
+                    when (current) {
+                        PageSheet.Menu -> MenuSheet(state, dismiss) { action, payload ->
+                            dismiss()
+                            uiDispatch(action, payload)
+                        }
+                        PageSheet.SiteInfo -> SiteInfoSheet(state, uiDispatch, dismiss)
+                        PageSheet.Verification -> VerificationSheet(state, dismiss) { tabId ->
+                            dismiss()
+                            dispatch("select_tab", tabId)
+                        }
+                    }
                 }
             }
             if (clearConfirm) {
@@ -247,6 +244,9 @@ private fun SiteInfoSheet(state: OsmiumUiState, dispatch: (String, String?) -> U
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        SettingTile(OsmiumIcons.Shield, "Verification help", "Find a linked tab or get help with repeated checks.") {
+            dispatch("verification_help", null)
+        }
         TextButton(onClick = dismiss, modifier = Modifier.padding(start = 6.dp)) { Text("Done") }
     }
 }

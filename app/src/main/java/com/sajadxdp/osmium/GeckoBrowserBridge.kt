@@ -105,7 +105,6 @@ internal class GeckoBrowserBridge(private val activity: MainActivity) {
         val progress = loadProgress.getOrPut(tabId) { mutableIntStateOf(0) }
         progress.intValue = 0
         attachDelegates(tabId, session, progress)
-        session.open(runtime)
         return session
     }
 
@@ -119,6 +118,7 @@ internal class GeckoBrowserBridge(private val activity: MainActivity) {
             runCatching { session.close() }
         }
         val replacement = createSession(tabId)
+        replacement.open(runtime)
         views[tabId]?.setSession(replacement)
         if (activeId == tabId) replacement.apply { setActive(true); setFocused(true) }
         return replacement
@@ -481,21 +481,27 @@ internal class GeckoBrowserBridge(private val activity: MainActivity) {
                 val uri = runCatching { Uri.parse(request.uri) }.getOrNull()
                     ?: return GeckoResult.deny()
                 val scheme = uri.scheme?.lowercase().orEmpty()
-                if (scheme == "http" || scheme == "https") {
-                    if (request.target == GeckoSession.NavigationDelegate.TARGET_WINDOW_NEW) {
-                        if (request.hasUserGesture && !uri.host.isNullOrBlank()) {
-                            activity.openLink(uri.toString())
-                        }
-                        return GeckoResult.deny()
-                    }
-                    return GeckoResult.allow()
+                if (request.target == GeckoSession.NavigationDelegate.TARGET_WINDOW_NEW) {
+                    if (!request.hasUserGesture || tabId != activeId) return GeckoResult.deny()
+                    if (request.uri == "about:blank") return GeckoResult.allow()
+                    if (uri.host.isNullOrBlank() || uri.userInfo != null) return GeckoResult.deny()
                 }
+                if (scheme == "http" || scheme == "https") return GeckoResult.allow()
                 if (scheme == "about") return GeckoResult.allow()
                 if (scheme.isEmpty() || scheme == "javascript" || scheme == "file") {
                     return GeckoResult.deny()
                 }
                 if (request.hasUserGesture) activity.openExternal(uri.toString())
                 return GeckoResult.deny()
+            }
+
+            override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession>? {
+                if (sessions[tabId] !== session || activeId != tabId) return null
+                val childId = activity.reserveWindow(tabId, uri) ?: return null
+                // Gecko opens this fresh session itself, preserving POST, postMessage,
+                // target names and the site's own noopener policy.
+                rememberUrl(childId, uri)
+                return GeckoResult.fromValue(createSession(childId))
             }
 
             override fun onLoadError(

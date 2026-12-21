@@ -93,6 +93,7 @@ internal fun MenuSheet(
                 Switch(checked = state.desktopMode, onCheckedChange = null)
             }
             MenuRow(OsmiumIcons.Info, "Site information") { dispatch("site_info", null) }
+            MenuRow(OsmiumIcons.Shield, "Verification help") { dispatch("verification_help", null) }
             MenuRow(OsmiumIcons.Copy, "Copy link") {
                 val clipboard = context.getSystemService(ClipboardManager::class.java)
                 clipboard?.setPrimaryClip(ClipData.newPlainText("Link", state.url))
