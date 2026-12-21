@@ -21,18 +21,40 @@
   <a href="https://github.com/sajadxdp0/osmium-android/releases/latest">Download latest APKs</a>
 </p>
 
-## Screenshots
+## Screenshots and walkthrough
 
 <p align="center">
-  <img src="screenshots/home.png" alt="Osmium start page with address bar and local library" width="240">
-  <img src="screenshots/tabs.png" alt="Searchable tab switcher" width="240">
-  <img src="screenshots/media-library.png" alt="Offline media library with image, video, and audio filters" width="240">
+  <img src="screenshots/walkthrough.gif" alt="14-second walkthrough: switch tabs, open Verification help, then return to the start page" width="240">
+  <img src="screenshots/tabs.png" alt="Tab switcher with a Development group and a search field" width="240">
+  <img src="screenshots/page-tools-dark.png" alt="Page tools in dark mode, including Reader, Find on page, and Verification help" width="240">
 </p>
+
+<p align="center">
+  Osmium 0.9.0 on a Samsung Galaxy A15 · <a href="screenshots/walkthrough.gif">Open the walkthrough GIF</a>
+</p>
+
+<details>
+<summary>More screenshots: browsing, bookmarks, verification, and appearance</summary>
+
+<p align="center">
+  <img src="screenshots/home.png" alt="Start page with saved sites and recent visits" width="240">
+  <img src="screenshots/browsing.png" alt="Rust website with the address bar and navigation at the bottom" width="240">
+  <img src="screenshots/verification-help.png" alt="Verification help showing connection status, guidance for repeated checks, and the option to copy browser details" width="240">
+</p>
+
+<p align="center">
+  <img src="screenshots/bookmarks.png" alt="Searchable bookmarks in the library alongside History and Media" width="240">
+  <img src="screenshots/home-dark.png" alt="Start page in dark mode" width="240">
+  <img src="screenshots/settings-dark.png" alt="Dark theme, page text size, accessibility, and search engine settings" width="240">
+</p>
+
+</details>
 
 ## Features
 
 - **Browse:** reach the address bar from the bottom of your phone. Open More for page tools, including Find, Reader, desktop mode, and sharing.
 - **Tabs:** search open pages, organize them into named groups, or use the arrow beside New tab to open a tab directly in a group.
+- **Verification help:** open **More → Verification help** to switch between linked tabs or copy browser details for support without sharing URLs, cookies, or page content.
 - **Search:** DuckDuckGo, Kagi, Brave Search, and Startpage, with local bookmark/history suggestions and shortcuts such as `!w`, `!yt`, and `!gh`.
 - **Library:** search bookmarks, history, and downloaded media in one place. On larger screens, inspect an item alongside the list.
 - **Privacy controls:** configurable GeckoView tracking protection, restricted tracking cookies, and Global Privacy Control.
