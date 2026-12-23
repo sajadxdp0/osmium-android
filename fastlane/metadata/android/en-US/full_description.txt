@@ -1,0 +1,11 @@
+Osmium is a web browser built on Mozilla GeckoView. Organize tabs into groups, bookmark pages and return to saved media without signing in.
+
+<ul>
+<li>Search or enter an address from the bottom toolbar.</li>
+<li>Find pages in your browsing history, bookmarks and open tabs.</li>
+<li>Save media to an on-device library and manage downloads.</li>
+<li>Choose a search provider, change page text size and switch between light and dark themes.</li>
+<li>Use tracking protection and send a Global Privacy Control request to websites.</li>
+</ul>
+
+Osmium stores your history, bookmarks and settings on this device. There is no account or browser-data sync. Search queries go to your chosen search provider, and the sites you visit receive the requests needed to load their pages.

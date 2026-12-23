@@ -18,7 +18,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/sajadxdp0/osmium-android/releases/latest">Download latest APKs</a>
+  <a href="https://github.com/sajadxdp0/osmium-android/releases/latest">Download APKs</a> ·
+  <a href="https://sajadxdp0.github.io/osmium-android/">Add to F-Droid</a>
 </p>
 
 ## Screenshots and walkthrough
@@ -71,7 +72,9 @@ Osmium does not currently include extensions, private tabs, per-site permission 
 
 ## Download
 
-The latest release provides signed APKs for each supported ABI:
+**F-Droid:** [Scan the QR code](https://sajadxdp0.github.io/osmium-android/) or copy the [signed repository link](https://sajadxdp0.github.io/osmium-android/fdroid/repo?fingerprint=4206A35559936502113D25F4148F5BB704F94FE3592480BDE67BF49FE3F57928) into **Settings → Repositories → Add repository**. Refresh and search for **Osmium Browser**. This repository is maintained by the developer, not the official F-Droid catalog. It serves the same signed APKs as GitHub, so you can switch without uninstalling.
+
+**Direct download:** Choose your device architecture.
 
 | Device architecture | APK |
 | --- | --- |
@@ -86,9 +89,9 @@ See the [latest release](https://github.com/sajadxdp0/osmium-android/releases/la
 ### Requirements
 
 - JDK 17 or newer
-- Android SDK Platform 37.2 and Android NDK 29
-- Rust with the Android targets `aarch64-linux-android`, `armv7-linux-androideabi`, and `x86_64-linux-android`
-- [`cargo-ndk`](https://github.com/bbqsrc/cargo-ndk): `cargo install cargo-ndk`
+- Android SDK Platform 37.2 and Android NDK `29.0.14206865`
+- [rustup](https://rustup.rs/) (the toolchain and three Android targets are pinned in `rust-toolchain.toml`)
+- [`cargo-ndk`](https://github.com/bbqsrc/cargo-ndk): `cargo install cargo-ndk --version 4.1.2 --locked`
 - Network access for the initial Gradle, Maven, and Cargo dependency downloads
 
 ### Build and install a debug APK
@@ -98,7 +101,7 @@ ANDROID_HOME="$HOME/Android/Sdk" ./gradlew :app:assembleDebug
 adb install -r app/build/outputs/apk/debug/app-x86_64-debug.apk
 ```
 
-Gradle builds the Rust native library and packages one APK per ABI under `app/build/outputs/apk/debug/`.
+Gradle builds the Rust native library and packages one APK per ABI under `app/build/outputs/apk/debug/`. To build just one architecture, pass `-PosmiumAbi=arm64-v8a`, `-PosmiumAbi=armeabi-v7a`, or `-PosmiumAbi=x86_64`.
 
 ### Run checks
 
@@ -110,6 +113,12 @@ ANDROID_HOME="$HOME/Android/Sdk" ./gradlew :app:test :app:lint :app:assembleDebu
 ```
 
 Release builds are signed only when signing credentials are supplied through the `OSMIUM_KEYSTORE`, `OSMIUM_STORE_PASSWORD`, `OSMIUM_KEY_ALIAS`, and `OSMIUM_KEY_PASSWORD` environment variables. The legacy `HELIUM_*` variable names are also supported. Keep signing credentials outside the repository.
+
+### Publish a developer repository update
+
+On the signing machine, build all three signed APKs. With `apksigner` and `fdroidserver` 2.4.6 on `PATH`, run `python tools/fdroid-repo.py` in the same Python environment as `fdroidserver` (with `qrcode` and Pillow installed). It uses the original `fdroid init` configuration and index keystore in `~/.local/share/osmium-fdroid/`. Keep both files private and backed up separately from the app signing key.
+
+Attach `fdroid-repo.zip` and the three APKs from `app/build/outputs/apk/release/` to the same stable GitHub release. GitHub Pages checks the repository signature, index and APK hashes before publishing. The workflow never needs either signing key.
 
 ## Architecture
 

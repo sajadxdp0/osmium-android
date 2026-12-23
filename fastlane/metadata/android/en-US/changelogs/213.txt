@@ -1,0 +1,1 @@
+Updated the browser engine to GeckoView 162. F-Droid clients can now select the correct download for ARM, ARM64 or x86_64. GitHub installations can update through the developer repository without losing local data.

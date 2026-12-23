@@ -1,0 +1,45 @@
+name: Publish F-Droid repository
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions: {}
+concurrency:
+  group: fdroid-pages
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Match latest APKs to the offline-signed repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern 'fdroid-repo.zip' --pattern 'app-*-release.apk'
+          unzip -q fdroid-repo.zip -d _site
+          mv app-*-release.apk _site/fdroid/repo/
+          cd _site/fdroid/repo
+          keytool -J-Duser.language=en -printcert -jarfile entry.jar | tr -d : | grep -F '4206A35559936502113D25F4148F5BB704F94FE3592480BDE67BF49FE3F57928'
+          jarsigner -verify entry.jar
+          unzip -p entry.jar entry.json | jq -er '.index.sha256 + "  index-v2.json"' | sha256sum -c -
+          jq -er '.packages["computer.helium.mobile"].versions | select(length == 3) | to_entries[] | .key + "  " + (.value.file.name | ltrimstr("/"))' index-v2.json | sha256sum -c -
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+  publish:
+    needs: prepare
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish signed F-Droid repository
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
