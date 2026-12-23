@@ -18,8 +18,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/sajadxdp0/osmium-android/releases/latest">Download APKs</a> ·
-  <a href="https://sajadxdp0.github.io/osmium-android/">Add to F-Droid</a>
+  <strong><a href="https://sajadxdp0.github.io/osmium-android/">Install with F-Droid</a></strong> ·
+  <a href="https://github.com/sajadxdp0/osmium-android/releases/latest">Download APKs</a>
 </p>
 
 ## Screenshots and walkthrough
@@ -72,9 +72,16 @@ Osmium does not currently include extensions, private tabs, per-site permission 
 
 ## Download
 
-**F-Droid:** [Scan the QR code](https://sajadxdp0.github.io/osmium-android/) or copy the [signed repository link](https://sajadxdp0.github.io/osmium-android/fdroid/repo?fingerprint=4206A35559936502113D25F4148F5BB704F94FE3592480BDE67BF49FE3F57928) into **Settings → Repositories → Add repository**. Refresh and search for **Osmium Browser**. This repository is maintained by the developer, not the official F-Droid catalog. It serves the same signed APKs as GitHub, so you can switch without uninstalling.
+### Install with F-Droid
 
-**Direct download:** Choose your device architecture.
+1. [Open the Osmium installation page](https://sajadxdp0.github.io/osmium-android/) and tap **Open in F-Droid**, or scan the QR code with F-Droid.
+2. Tap **Add repository**, then search for **Osmium Browser** and tap **Install**.
+
+If the link doesn’t open F-Droid, copy the [signed repository URL](https://sajadxdp0.github.io/osmium-android/fdroid/repo?fingerprint=4206A35559936502113D25F4148F5BB704F94FE3592480BDE67BF49FE3F57928) into **Repositories → Add repository**.
+
+Osmium’s developer maintains this repository separately from the official F-Droid catalog. It provides the same signed APKs as GitHub, so existing users can switch without uninstalling.
+
+### Download an APK
 
 | Device architecture | APK |
 | --- | --- |
