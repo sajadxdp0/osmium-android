@@ -66,6 +66,9 @@ def make_index(work, repo, version, base_code):
         'Categories': ['Browser'], 'License': 'GPL-3.0-only', 'AuthorName': 'sajadxdp0',
         'SourceCode': SOURCE, 'IssueTracker': f'{SOURCE}/issues', 'Changelog': f'{SOURCE}/releases',
         'Name': 'Osmium Browser', 'AllowedAPKSigningKeys': [APP_KEY],
+        # fdroidserver attaches Fastlane changelogs to build records in index-v2.
+        'Builds': [{'versionName': version, 'versionCode': base_code * 10 + suffix}
+                   for suffix in ABIS.values()],
         'CurrentVersion': version, 'CurrentVersionCode': base_code * 10 + max(ABIS.values()),
     }))
     subprocess.run(['fdroid', 'update', '--clean'], cwd=work, check=True)
@@ -86,6 +89,9 @@ def make_index(work, repo, version, base_code):
         raise SystemExit(f'Wrong APKs in index: {actual}')
     if not app['metadata'].get('screenshots') or not app['metadata'].get('description'):
         raise SystemExit('Missing store description or screenshots')
+    for build in app['versions'].values():
+        if not build.get('whatsNew', {}).get('en-US', '').strip():
+            raise SystemExit(f"Missing Fastlane changelog for {build['manifest']['versionCode']}")
 
 
 def publish_assets(repo):
