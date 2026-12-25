@@ -178,7 +178,7 @@ fun OsmiumApp(
                     sheetState = sheetState,
                     shape = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp),
                     modifier = Modifier.sheetPane(),
-                    containerColor = glass.sheet,
+                    containerColor = MaterialTheme.colorScheme.surface,
                     contentColor = MaterialTheme.colorScheme.onSurface,
                 ) {
                     when (current) {
@@ -203,7 +203,10 @@ fun OsmiumApp(
                     confirmButton = {
                         Button(
                             onClick = { clearConfirm = false; dispatch("clear_data", null) },
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.error,
+                                contentColor = MaterialTheme.colorScheme.onError,
+                            ),
                         ) { Text("Clear data") }
                     },
                     dismissButton = { TextButton(onClick = { clearConfirm = false }) { Text("Cancel") } },

@@ -18,7 +18,7 @@ fun OsmiumBrandMark(
     Icon(
         painter = painterResource(R.drawable.ic_osmium_mark),
         contentDescription = contentDescription,
-        tint = MaterialTheme.colorScheme.primary,
+        tint = MaterialTheme.colorScheme.tertiary,
         modifier = modifier.size(size),
     )
 }

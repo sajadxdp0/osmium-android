@@ -49,10 +49,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.FrameRateCategory
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -62,7 +60,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
@@ -71,8 +68,6 @@ import kotlinx.coroutines.launch
 internal val LocalPaneWidth = compositionLocalOf { 0.dp }
 internal val LocalFirstPaneWidth = compositionLocalOf { 0.dp }
 internal val LocalHingeGap = compositionLocalOf { 0.dp }
-
-private val navigationShadow = Shadow(radius = 8.dp, color = Color.Black.copy(alpha = .12f), offset = DpOffset(0.dp, 3.dp))
 
 private enum class Destination(val label: String, val icon: ImageVector) {
     Browse("Browse", OsmiumIcons.Globe),
@@ -90,7 +85,7 @@ private fun Destinations(
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = MaterialTheme.shapes.large
-    val pane = Modifier.dropShadow(shape, navigationShadow).glassPane(shape, glass.chrome)
+    val pane = Modifier.navigationGlass(shape)
     val content: @Composable () -> Unit = {
         for (item in Destination.entries) {
             val route = when (item) {
@@ -112,7 +107,8 @@ private fun Destinations(
                     BadgedBox(badge = {
                         Badge(
                             modifier = Modifier.offset(x = 4.dp).clearAndSetSemantics {},
-                            containerColor = colors.primary,
+                            containerColor = colors.inverseSurface,
+                            contentColor = colors.inverseOnSurface,
                         ) {
                             // The accessible count is on the destination itself. Keep
                             // the decorative counter inside the 48dp icon target.
@@ -243,9 +239,7 @@ internal fun AdaptiveShell(
     val hinge = posture.hingeList.firstOrNull { it.isSeparating || it.isOccluding }
     val imeVisible = WindowInsets.isImeVisible
     val navigation = state.navigation
-    val canvas = if (fullScreen) Modifier.fillMaxSize() else Modifier.fillMaxSize()
-        .glassBackdrop(webPage = navigation.panel == "browser" && state.url.isNotBlank())
-        .windowInsetsPadding(safe)
+    val canvas = if (fullScreen) Modifier.fillMaxSize() else Modifier.fillMaxSize().windowInsetsPadding(safe)
     BoxWithConstraints(canvas) {
         val layout = layoutForHinge(
             hinge, maxWidth, maxHeight, density.density,

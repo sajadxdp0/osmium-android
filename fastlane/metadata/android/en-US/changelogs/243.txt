@@ -1,0 +1,1 @@
+The browser now uses neutral light and graphite dark backgrounds. Steel blue highlights actions and selections, while the Osmium logo stays red. The active tab has an outline and checkmark. Menus and address suggestions are opaque, and glass is limited to navigation.

@@ -62,7 +62,6 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
@@ -270,17 +269,15 @@ private fun TabCard(
     val host = remember(tab.url) { urlHost(tab.url) }
     val title = tab.title.ifBlank { host.ifBlank { "New tab" } }
     val colors = MaterialTheme.colorScheme
-    val contentColor = if (tab.active) colors.onPrimaryContainer else colors.onSurface
     val shape = MaterialTheme.shapes.extraLarge
-    val pane = if (tab.active) Modifier else Modifier.glassPane(shape)
     Card(
         onClick = onClick,
-        modifier = modifier.semantics { selected = tab.active }.then(pane),
+        modifier = modifier.semantics { selected = tab.active },
         shape = shape,
         border = if (tab.active) BorderStroke(2.dp, colors.primary) else null,
         colors = CardDefaults.cardColors(
-            containerColor = if (tab.active) colors.primaryContainer else Color.Transparent,
-            contentColor = contentColor,
+            containerColor = colors.surfaceContainerLow,
+            contentColor = colors.onSurface,
         ),
     ) {
         // The 24dp control radius plus this inset matches the 36dp card corners.
@@ -301,7 +298,7 @@ private fun TabCard(
                         host.ifBlank { "Start page" },
                         modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
-                        color = if (tab.active) contentColor else colors.onSurfaceVariant,
+                        color = colors.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.MiddleEllipsis,
                     )
@@ -314,7 +311,7 @@ private fun TabCard(
                     contentDescription = "Organize $title" + (tab.groupName?.let { ", group $it" } ?: "")
                 },
                 colors = ButtonDefaults.textButtonColors(
-                    containerColor = colors.surface.copy(alpha = .42f),
+                    containerColor = colors.surfaceContainer,
                     contentColor = colors.onSurface,
                 ),
                 contentPadding = PaddingValues(horizontal = 12.dp),
@@ -337,7 +334,7 @@ private fun TabGlyph(label: String, active: Boolean, loading: Boolean) {
         label = "Active tab glyph",
     )
     val colors = MaterialTheme.colorScheme
-    val background = if (active) colors.primary else colors.secondaryContainer
+    val background = if (active) colors.primaryContainer else colors.surfaceContainerHigh
     Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
         Box(
             Modifier.size(40.dp).drawWithCache {
@@ -350,7 +347,7 @@ private fun TabGlyph(label: String, active: Boolean, loading: Boolean) {
             }.clearAndSetSemantics {},
             contentAlignment = Alignment.Center,
         ) {
-            SiteInitial(label, if (active) colors.onPrimary else colors.onSecondaryContainer)
+            SiteInitial(label, if (active) colors.onPrimaryContainer else colors.onSurface)
         }
         if (loading) {
             CircularProgressIndicator(
@@ -363,8 +360,8 @@ private fun TabGlyph(label: String, active: Boolean, loading: Boolean) {
                 OsmiumIcons.Check,
                 contentDescription = null,
                 modifier = Modifier.align(Alignment.BottomEnd).size(20.dp)
-                    .background(colors.onPrimary, CircleShape).padding(2.dp),
-                tint = colors.primary,
+                    .background(colors.primary, CircleShape).padding(2.dp),
+                tint = colors.onPrimary,
             )
         }
     }

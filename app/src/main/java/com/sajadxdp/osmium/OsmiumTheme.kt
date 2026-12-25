@@ -2,6 +2,8 @@ package com.sajadxdp.osmium
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Shapes
@@ -12,115 +14,113 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// System changes brightness, never the brand. Keep the launch window's surface
-// and accent in res/values/colors.xml in sync with these two tonal palettes.
-private val lightPrimary = Color(0xFFB42138)
-private val darkPrimary = Color(0xFFFF93A1)
-
-private val OsmiumLightScheme = lightColorScheme(
-    primary = lightPrimary,
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFFFDDE1),
-    onPrimaryContainer = Color(0xFF580C1A),
-    inversePrimary = darkPrimary,
-    secondary = Color(0xFF76565D),
-    onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFF2DCE0),
-    onSecondaryContainer = Color(0xFF2B151A),
-    tertiary = Color(0xFF82515C),
+// The canvas, raised content and input wells are separate neutral levels. Only
+// actions and selection use steel blue. Tertiary is reserved for the Osmium mark.
+private fun lightPalette(surface: Color, accent: Color, inverse: Color, brand: Color) = lightColorScheme(
+    primary = accent,
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFDAEAF8),
+    onPrimaryContainer = Color(0xFF133F63),
+    inversePrimary = inverse,
+    secondary = Color(0xFF4C5D6C),
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFE0E7EF),
+    onSecondaryContainer = Color(0xFF223746),
+    tertiary = brand,
     onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFFADDE3),
-    onTertiaryContainer = Color(0xFF34121B),
-    background = Color(0xFFFFF9F8),
-    onBackground = Color(0xFF241F20),
-    surface = Color(0xFFFFF9F8),
-    onSurface = Color(0xFF241F20),
-    surfaceVariant = Color(0xFFF2E5E6),
-    onSurfaceVariant = Color(0xFF55474A),
-    surfaceTint = lightPrimary,
-    inverseSurface = Color(0xFF392D2E),
-    inverseOnSurface = Color(0xFFF8E2E3),
-    error = Color(0xFFBA1A1A),
-    onError = Color(0xFFFFFFFF),
-    errorContainer = Color(0xFFFFDAD6),
-    onErrorContainer = Color(0xFF410002),
-    outline = Color(0xFF857375),
-    outlineVariant = Color(0xFFD8C2C4),
-    scrim = Color(0xFF000000),
-    surfaceBright = Color(0xFFFFF9F8),
-    surfaceDim = Color(0xFFE2D9DA),
-    surfaceContainer = Color(0xFFF7EFEE),
-    surfaceContainerHigh = Color(0xFFF1E9E9),
-    surfaceContainerHighest = Color(0xFFEBE3E3),
-    surfaceContainerLow = Color(0xFFFCF4F4),
-    surfaceContainerLowest = Color(0xFFFFFFFF),
-    primaryFixed = Color(0xFFFFDADC),
-    primaryFixedDim = Color(0xFFFFB2BB),
-    onPrimaryFixed = Color(0xFF40000D),
-    onPrimaryFixedVariant = Color(0xFF8F1528),
-    secondaryFixed = Color(0xFFF2DCE0),
-    secondaryFixedDim = Color(0xFFE6BDC3),
-    onSecondaryFixed = Color(0xFF2B151A),
-    onSecondaryFixedVariant = Color(0xFF5C4247),
-    tertiaryFixed = Color(0xFFFADDE3),
-    tertiaryFixedDim = Color(0xFFEBB8C2),
-    onTertiaryFixed = Color(0xFF34121B),
-    onTertiaryFixedVariant = Color(0xFF613640),
+    tertiaryContainer = Color(0xFFFFE2E4),
+    onTertiaryContainer = Color(0xFF54131E),
+    background = surface,
+    onBackground = Color(0xFF191D22),
+    surface = surface,
+    onSurface = Color(0xFF191D22),
+    surfaceVariant = Color(0xFFE5E9ED),
+    onSurfaceVariant = Color(0xFF535D67),
+    surfaceTint = Color(0xFF525A62),
+    inverseSurface = Color(0xFF30353B),
+    inverseOnSurface = Color(0xFFF4F6F8),
+    error = Color(0xFFB3261E),
+    onError = Color.White,
+    errorContainer = Color(0xFFFFDAD4),
+    onErrorContainer = Color(0xFF490800),
+    outline = Color(0xFF737C86),
+    outlineVariant = Color(0xFFD5DAE0),
+    scrim = Color.Black,
+    surfaceBright = Color.White,
+    surfaceDim = Color(0xFFDBDFE3),
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color.White,
+    surfaceContainer = Color(0xFFEDF0F3),
+    surfaceContainerHigh = Color(0xFFE6EAEE),
+    surfaceContainerHighest = Color(0xFFDDE2E7),
+    primaryFixed = Color(0xFFDAEAF8),
+    primaryFixedDim = inverse,
+    onPrimaryFixed = Color(0xFF0B293F),
+    onPrimaryFixedVariant = Color(0xFF204E73),
+    secondaryFixed = Color(0xFFE0E7EF),
+    secondaryFixedDim = Color(0xFFB9C8D6),
+    onSecondaryFixed = Color(0xFF182835),
+    onSecondaryFixedVariant = Color(0xFF354958),
+    tertiaryFixed = Color(0xFFFFE2E4),
+    tertiaryFixedDim = Color(0xFFFFAFB6),
+    onTertiaryFixed = Color(0xFF54131E),
+    onTertiaryFixedVariant = Color(0xFF862D3C),
 )
 
-private val OsmiumDarkScheme = darkColorScheme(
-    primary = darkPrimary,
-    onPrimary = Color(0xFF530D19),
-    primaryContainer = Color(0xFF761A2A),
-    onPrimaryContainer = Color(0xFFFFDDE1),
-    inversePrimary = lightPrimary,
-    secondary = Color(0xFFE6BDC3),
-    onSecondary = Color(0xFF442C31),
-    secondaryContainer = Color(0xFF5C4247),
-    onSecondaryContainer = Color(0xFFFFDADC),
-    tertiary = Color(0xFFEBB8C2),
-    onTertiary = Color(0xFF48232D),
-    tertiaryContainer = Color(0xFF613640),
-    onTertiaryContainer = Color(0xFFFADDE3),
-    background = Color(0xFF181617),
-    onBackground = Color(0xFFF6EFF0),
-    surface = Color(0xFF181617),
-    onSurface = Color(0xFFF6EFF0),
-    surfaceVariant = Color(0xFF51484A),
-    onSurfaceVariant = Color(0xFFD8CACC),
-    surfaceTint = darkPrimary,
-    inverseSurface = Color(0xFFF0DEDF),
-    inverseOnSurface = Color(0xFF392D2E),
-    error = Color(0xFFFFB4AB),
-    onError = Color(0xFF690005),
-    errorContainer = Color(0xFF93000A),
-    onErrorContainer = Color(0xFFFFDAD6),
-    outline = Color(0xFFA08C8E),
-    outlineVariant = Color(0xFF524345),
-    scrim = Color(0xFF000000),
-    surfaceBright = Color(0xFF403B3C),
-    surfaceDim = Color(0xFF181617),
-    surfaceContainer = Color(0xFF252223),
-    surfaceContainerHigh = Color(0xFF302C2D),
-    surfaceContainerHighest = Color(0xFF3B3637),
-    surfaceContainerLow = Color(0xFF201D1E),
-    surfaceContainerLowest = Color(0xFF100E0F),
-    primaryFixed = Color(0xFFFFDADC),
-    primaryFixedDim = Color(0xFFFFB2BB),
-    onPrimaryFixed = Color(0xFF40000D),
-    onPrimaryFixedVariant = Color(0xFF8F1528),
-    secondaryFixed = Color(0xFFF2DCE0),
-    secondaryFixedDim = Color(0xFFE6BDC3),
-    onSecondaryFixed = Color(0xFF2B151A),
-    onSecondaryFixedVariant = Color(0xFF5C4247),
-    tertiaryFixed = Color(0xFFFADDE3),
-    tertiaryFixedDim = Color(0xFFEBB8C2),
-    onTertiaryFixed = Color(0xFF34121B),
-    onTertiaryFixedVariant = Color(0xFF613640),
+private fun darkPalette(surface: Color, accent: Color, inverse: Color, brand: Color) = darkColorScheme(
+    primary = accent,
+    onPrimary = Color(0xFF0B2B45),
+    primaryContainer = Color(0xFF233E56),
+    onPrimaryContainer = Color(0xFFD2E8FC),
+    inversePrimary = inverse,
+    secondary = Color(0xFFB9C8D6),
+    onSecondary = Color(0xFF1F313F),
+    secondaryContainer = Color(0xFF35424E),
+    onSecondaryContainer = Color(0xFFE5EFF8),
+    tertiary = brand,
+    onTertiary = Color(0xFF340B10),
+    tertiaryContainer = Color(0xFF62232C),
+    onTertiaryContainer = Color(0xFFFFE2E4),
+    background = surface,
+    onBackground = Color(0xFFF1F3F5),
+    surface = surface,
+    onSurface = Color(0xFFF1F3F5),
+    surfaceVariant = Color(0xFF3D444C),
+    onSurfaceVariant = Color(0xFFB8C0C9),
+    surfaceTint = Color(0xFFBEC5CD),
+    inverseSurface = Color(0xFFE2E6EB),
+    inverseOnSurface = Color(0xFF282D34),
+    error = Color(0xFFFFB4A7),
+    onError = Color(0xFF5F1109),
+    errorContainer = Color(0xFF75251A),
+    onErrorContainer = Color(0xFFFFDAD4),
+    outline = Color(0xFF8C959F),
+    outlineVariant = Color(0xFF40464E),
+    scrim = Color.Black,
+    surfaceBright = Color(0xFF393E45),
+    surfaceDim = surface,
+    surfaceContainerLowest = Color(0xFF0E1012),
+    surfaceContainerLow = Color(0xFF212429),
+    surfaceContainer = Color(0xFF282C31),
+    surfaceContainerHigh = Color(0xFF30353B),
+    surfaceContainerHighest = Color(0xFF393F47),
+    primaryFixed = Color(0xFFDAEAF8),
+    primaryFixedDim = accent,
+    onPrimaryFixed = Color(0xFF0B293F),
+    onPrimaryFixedVariant = Color(0xFF204E73),
+    secondaryFixed = Color(0xFFE0E7EF),
+    secondaryFixedDim = Color(0xFFB9C8D6),
+    onSecondaryFixed = Color(0xFF182835),
+    onSecondaryFixedVariant = Color(0xFF354958),
+    tertiaryFixed = Color(0xFFFFE2E4),
+    tertiaryFixedDim = Color(0xFFFFAFB6),
+    onTertiaryFixed = Color(0xFF54131E),
+    onTertiaryFixedVariant = Color(0xFF862D3C),
 )
 
 // Retain Android's system sans and script fallbacks. Use the same hierarchy for
@@ -166,15 +166,24 @@ fun OsmiumTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit,
 ) {
-    val colors = if (darkTheme) OsmiumDarkScheme else OsmiumLightScheme
-    val panes = remember(darkTheme) { GlassPalette(darkTheme, colors) }
+    val surface = colorResource(if (darkTheme) R.color.osmium_surface_dark else R.color.osmium_surface_light)
+    val brand = colorResource(if (darkTheme) R.color.osmium_brand_dark else R.color.osmium_brand)
+    val lightAccent = colorResource(R.color.osmium_primary_light)
+    val darkAccent = colorResource(R.color.osmium_primary_dark)
+    val colors = remember(darkTheme, surface, brand, lightAccent, darkAccent) {
+        if (darkTheme) darkPalette(surface, darkAccent, lightAccent, brand)
+        else lightPalette(surface, lightAccent, darkAccent, brand)
+    }
+    val selection = remember(colors) {
+        TextSelectionColors(handleColor = colors.primary, backgroundColor = colors.primary.copy(alpha = .22f))
+    }
     MaterialExpressiveTheme(
         colorScheme = colors,
         motionScheme = MotionScheme.expressive(),
         shapes = OsmiumShapes,
         typography = OsmiumTypography,
         content = {
-            CompositionLocalProvider(LocalGlass provides panes, content = content)
+            CompositionLocalProvider(LocalTextSelectionColors provides selection, content = content)
         },
     )
 }

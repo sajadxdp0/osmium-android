@@ -1,6 +1,7 @@
 package com.sajadxdp.osmium
 
 import android.net.Uri
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -74,11 +75,11 @@ internal fun entryLabel(entry: OsmiumEntry): String = entry.title.ifBlank { urlH
 internal fun SiteGlyph(label: String, size: Int = 40) {
     Surface(
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.primaryContainer,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier.size(size.dp).clearAndSetSemantics {},
     ) {
         Box(contentAlignment = Alignment.Center) {
-            SiteInitial(label, MaterialTheme.colorScheme.onPrimaryContainer)
+            SiteInitial(label, MaterialTheme.colorScheme.onSurface)
         }
     }
 }
@@ -110,7 +111,7 @@ internal fun CollectionRow(
     fileSize: String? = null,
 ) {
     val shapes = ListItemDefaults.segmentedShapes(index, count)
-    val colors = ListItemDefaults.segmentedColors(containerColor = glass.row)
+    val colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
     val headline: @Composable () -> Unit = {
         Text(label, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
     }
@@ -153,9 +154,9 @@ internal fun OsmiumSearchField(
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
-    GlassSurface(
+    Surface(
         modifier = modifier.fillMaxWidth().heightIn(min = 56.dp),
-        shape = CircleShape, fill = glass.chrome,
+        shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Row(
             modifier = Modifier.padding(start = 16.dp, end = 8.dp),
@@ -165,7 +166,7 @@ internal fun OsmiumSearchField(
                 Icon(
                     leadingIcon,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(24.dp),
                 )
                 Spacer(Modifier.width(12.dp))
@@ -247,7 +248,7 @@ internal fun SectionLabel(label: String, modifier: Modifier = Modifier) {
         label,
         modifier = modifier.padding(start = 6.dp, top = 10.dp, bottom = 7.dp).semantics { heading() },
         style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.primary,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         fontWeight = FontWeight.Bold,
     )
 }
@@ -258,7 +259,7 @@ internal fun SettingTile(
     title: String,
     detail: String,
     enabled: Boolean = true,
-    iconTint: Color = MaterialTheme.colorScheme.primary,
+    iconTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     onClick: (() -> Unit)? = null,
 ) {
     val action = if (onClick == null) Modifier else Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)
@@ -276,7 +277,7 @@ internal fun SettingSwitch(
     onCheckedChange: (Boolean) -> Unit,
 ) {
     val action = Modifier.toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
-    SettingRow(icon, title, detail, action, MaterialTheme.colorScheme.primary) {
+    SettingRow(icon, title, detail, action, MaterialTheme.colorScheme.onSurfaceVariant) {
         Switch(checked = checked, onCheckedChange = null)
     }
 }
@@ -293,14 +294,15 @@ private fun SettingRow(
     val shape = MaterialTheme.shapes.large
     val width = LocalPaneWidth.current.takeIf { it > 0.dp } ?: LocalWindowInfo.current.containerDpSize.width
     Row(
-        modifier = Modifier.fillMaxWidth().clip(shape).then(modifier).glassPane(shape).padding(16.dp),
+        modifier = Modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .then(modifier).padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         // Share the same text column for actions and switches. On narrow panes
         // give the decorative icon's space to large text, not to a smaller switch.
         if (width >= 320.dp * LocalDensity.current.fontScale) {
-            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.size(40.dp)) {
+            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.size(40.dp)) {
                 Box(contentAlignment = Alignment.Center) { Icon(icon, null, tint = iconTint) }
             }
         }
@@ -353,9 +355,9 @@ internal fun EmptyState(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
         ) {
-            Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = CircleShape, modifier = Modifier.size(76.dp)) {
+            Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = CircleShape, modifier = Modifier.size(76.dp)) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(icon, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(30.dp))
+                    Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(30.dp))
                 }
             }
             Text(

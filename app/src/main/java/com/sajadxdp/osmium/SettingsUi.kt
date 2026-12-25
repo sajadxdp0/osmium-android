@@ -71,7 +71,7 @@ internal fun SettingsPanel(state: OsmiumUiState, dispatch: (String, String?) -> 
     SettingsPage("Settings", onBack = { dispatch("close_panel", null) }, flexible = true) {
         item {
             SettingsSection("Appearance") {
-                GlassSurface(shape = MaterialTheme.shapes.large) {
+                Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             ThemePicker(state.theme) { dispatch("theme", it) }
@@ -96,7 +96,7 @@ internal fun SettingsPanel(state: OsmiumUiState, dispatch: (String, String?) -> 
                     Modifier.selectableGroup(),
                     verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
                 ) {
-                    val colors = ListItemDefaults.segmentedColors(containerColor = glass.row)
+                    val colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
                     searchEngines.forEachIndexed { index, engine ->
                         val current = engine == state.searchEngine
                         SegmentedListItem(
@@ -132,7 +132,7 @@ internal fun SettingsPanel(state: OsmiumUiState, dispatch: (String, String?) -> 
 internal fun PrivacyPanel(state: OsmiumUiState, dispatch: (String, String?) -> Unit) {
     SettingsPage("Privacy", onBack = { dispatch("close_panel", null) }) {
         item {
-            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.primaryContainer) {
+            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
                 Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(OsmiumIcons.Shield, contentDescription = null, modifier = Modifier.size(32.dp))
                     Text("On this device", style = MaterialTheme.typography.titleLargeEmphasized)
@@ -222,7 +222,9 @@ private fun SettingsPage(
     }
     // The shell owns system insets and supplies a single unobstructed pane.
     val insets = WindowInsets(0, 0, 0, 0)
-    val barColors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = glass.row)
+    val barColors = TopAppBarDefaults.topAppBarColors(
+        containerColor = Color.Transparent, scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    )
     Column(Modifier.fillMaxSize().nestedScroll(scroll.nestedScrollConnection), horizontalAlignment = Alignment.CenterHorizontally) {
         if (flexible) {
             LargeFlexibleTopAppBar(title = titleContent, navigationIcon = back, windowInsets = insets, scrollBehavior = scroll, colors = barColors)
@@ -245,7 +247,7 @@ private fun SettingsSection(title: String, content: @Composable () -> Unit) {
             title,
             Modifier.padding(horizontal = 8.dp).semantics { heading() },
             style = MaterialTheme.typography.titleMediumEmphasized,
-            color = MaterialTheme.colorScheme.primary,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         content()
     }
@@ -282,7 +284,7 @@ private fun ThemePicker(theme: String, onSelect: (String) -> Unit) {
                             else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                         },
                         colors = ToggleButtonDefaults.colors(
-                            containerColor = MaterialTheme.colorScheme.surface,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
                             contentColor = MaterialTheme.colorScheme.onSurface,
                         ),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
@@ -308,7 +310,7 @@ private fun PageTextSize(size: Float, onChange: (Float) -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("Page text size", Modifier.weight(1f), style = MaterialTheme.typography.bodyLargeEmphasized)
-            Text(percent, style = MaterialTheme.typography.titleMediumEmphasized, color = MaterialTheme.colorScheme.primary)
+            Text(percent, style = MaterialTheme.typography.titleMediumEmphasized, color = MaterialTheme.colorScheme.onSurface)
         }
         Slider(
             state = slider,

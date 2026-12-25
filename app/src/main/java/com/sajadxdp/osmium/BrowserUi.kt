@@ -302,7 +302,7 @@ private fun PageProgress(rendered: Boolean, modifier: Modifier, progress: () -> 
             waiting = true
         }
         if (waiting) {
-            GlassSurface(shape = MaterialTheme.shapes.large, fill = glass.overlay) {
+            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (animate) {
                         LoadingIndicator(Modifier.size(40.dp))
@@ -356,7 +356,7 @@ private fun AddressDock(
     val height = if (compact) 48.dp else SearchBarDefaults.InputFieldHeight
     val colors = MaterialTheme.colorScheme
     val fieldColor by animateColorAsState(
-        if (editing) colors.surface else Color.Transparent,
+        if (editing) colors.surfaceContainerLow else colors.surfaceContainerHigh,
         MaterialTheme.motionScheme.fastEffectsSpec(), label = "Address focus",
     )
     // While typing the keyboard moves this row over the viewport, not just over our canvas.
@@ -378,7 +378,7 @@ private fun AddressDock(
                 val shape = SearchBarDefaults.inputFieldShape
                 Surface(
                     modifier = Modifier.weight(1f).padding(end = if (editing) 0.dp else 48.dp)
-                        .heightIn(min = height).glassPane(shape, glass.chrome),
+                        .heightIn(min = height),
                     shape = shape,
                     color = fieldColor,
                     contentColor = colors.onSurface,
@@ -396,7 +396,7 @@ private fun AddressDock(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 if (!hasPage) {
-                                    Icon(OsmiumIcons.Search, null, Modifier.padding(horizontal = 12.dp), tint = colors.primary)
+                                    Icon(OsmiumIcons.Search, null, Modifier.padding(horizontal = 12.dp), tint = colors.onSurfaceVariant)
                                 }
                                 val origin = remember(state.url) {
                                     Uri.parse(state.url).encodedAuthority?.substringAfterLast('@')?.ifBlank { null } ?: state.url
@@ -531,9 +531,11 @@ private fun AddressSuggestions(
             }
         }
     }
-    GlassSurface(
+    Surface(
         modifier = Modifier.widthIn(max = 800.dp).fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-        shape = RoundedCornerShape(24.dp), fill = glass.overlay,
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shadowElevation = 3.dp,
     ) {
         val listState = rememberLazyListState()
         LaunchedEffect(query) {
@@ -565,7 +567,7 @@ private fun SuggestionRow(icon: ImageVector, label: String, value: String, title
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+        Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
             Text(
@@ -726,12 +728,16 @@ internal fun HomeContent(state: OsmiumUiState, dispatch: (String, String?) -> Un
         if (state.bookmarks.isEmpty()) {
             item {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    GlassSurface(shape = MaterialTheme.shapes.large, onClick = { dispatch("bookmarks", null) }) {
+                    Surface(
+                        onClick = { dispatch("bookmarks", null) },
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    ) {
                         Row(
                             Modifier.heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(OsmiumIcons.Bookmark, null, tint = MaterialTheme.colorScheme.primary)
+                            Icon(OsmiumIcons.Bookmark, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(Modifier.width(12.dp))
                             Text(
                                 "Bookmark a page to keep it here.", style = MaterialTheme.typography.bodyMedium,
@@ -750,8 +756,9 @@ internal fun HomeContent(state: OsmiumUiState, dispatch: (String, String?) -> Un
                         if (index < minOf(6, state.bookmarks.size)) {
                             val entry = state.bookmarks[index]
                             val label = entryLabel(entry)
-                            GlassSurface(
+                            Surface(
                                 modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.extraLarge,
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
                                 onClick = { dispatch("open_entry", entry.url) },
                             ) {
                                 Column(Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {

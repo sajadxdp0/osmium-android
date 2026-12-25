@@ -35,7 +35,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -146,11 +145,11 @@ private fun PageActions(state: OsmiumUiState, dispatch: (String, String?) -> Uni
 private fun MenuAction(icon: ImageVector, label: String, modifier: Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     val shape = MaterialTheme.shapes.medium
     FilledTonalButton(
-        onClick = onClick, modifier = modifier.heightIn(min = 72.dp).glassPane(shape), enabled = enabled,
+        onClick = onClick, modifier = modifier.heightIn(min = 72.dp), enabled = enabled,
         shape = shape, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
         colors = ButtonDefaults.filledTonalButtonColors(
-            containerColor = Color.Transparent,
-            disabledContainerColor = Color.Transparent,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             contentColor = MaterialTheme.colorScheme.onSurface,
         ),
     ) {

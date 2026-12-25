@@ -388,7 +388,7 @@ private fun LibraryGlyph(media: Boolean, title: String) {
         if (media) {
             Surface(
                 modifier = Modifier.size(40.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 shape = MaterialTheme.shapes.medium,
             ) {
                 Box(contentAlignment = Alignment.Center) { Icon(OsmiumIcons.Download, null) }
@@ -429,7 +429,7 @@ private fun LibraryDetail(
     dispatch: (String, String?) -> Unit,
     onRemove: () -> Unit,
 ) {
-    GlassSurface(modifier, shape = MaterialTheme.shapes.extraLarge) {
+    Surface(modifier, shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(
             modifier = Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
