@@ -1,0 +1,1 @@
+Osmium’s new glass interface brings clearer tabs, bookmarks and history. System mode follows your wallpaper colors on Android 12 and newer. Choose Light or Dark for Osmium’s red palette. Media filters now take less space, and labels stay readable at larger text sizes.

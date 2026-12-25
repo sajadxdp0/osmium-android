@@ -1,10 +1,10 @@
 package com.sajadxdp.osmium
 
 import android.text.format.Formatter
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
@@ -32,13 +33,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SecondaryScrollableTabRow
 import androidx.compose.material3.SecondaryTabRow
-import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ToggleButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -49,14 +49,17 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -112,25 +115,41 @@ private fun LibraryTabs(section: LibrarySection, width: Dp, dispatch: (String, S
     val labelWidth = remember(measurer, style) {
         LibrarySection.entries.maxOf { measurer.measure(it.label, style).size.width }
     }
-    val tabs: @Composable () -> Unit = {
-        LibrarySection.entries.forEach { tab ->
-            Tab(
-                selected = section == tab,
-                onClick = { dispatch(tab.action, null) },
-                modifier = Modifier.heightIn(min = 48.dp),
-                selectedContentColor = MaterialTheme.colorScheme.primary,
-                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            ) {
-                Text(tab.label, modifier = Modifier.padding(8.dp), style = style, maxLines = 1)
-            }
-        }
-    }
-    // Keep every label intact on narrow folds and at large accessibility font scales.
     val tabWidth = with(LocalDensity.current) { labelWidth.toDp() } + 16.dp
     if (width / LibrarySection.entries.size >= tabWidth) {
-        SecondaryTabRow(section.ordinal, modifier = Modifier.width(width), tabs = tabs)
+        SecondaryTabRow(section.ordinal, modifier = Modifier.width(width), containerColor = Color.Transparent) {
+            LibrarySection.entries.forEach { tab ->
+                Tab(
+                    selected = section == tab,
+                    onClick = { dispatch(tab.action, null) },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    selectedContentColor = MaterialTheme.colorScheme.primary,
+                    unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                ) {
+                    Text(tab.label, modifier = Modifier.padding(8.dp), style = style, maxLines = 1)
+                }
+            }
+        }
     } else {
-        SecondaryScrollableTabRow(section.ordinal, modifier = Modifier.width(width), edgePadding = 8.dp, tabs = tabs)
+        // Allow complete destinations to move to the next line on narrow folds
+        // or with large fonts instead of leaving half a label offscreen.
+        FlowRow(
+            modifier = Modifier.width(width).padding(horizontal = 16.dp, vertical = 4.dp).selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            LibrarySection.entries.forEach { tab ->
+                ToggleButton(
+                    checked = tab == section,
+                    onCheckedChange = { if (it) dispatch(tab.action, null) },
+                    modifier = Modifier.heightIn(min = 48.dp).semantics {
+                        role = Role.Tab
+                        selected = tab == section
+                    },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                ) { Text(tab.label, style = style) }
+            }
+        }
     }
 }
 
@@ -176,6 +195,8 @@ private fun PageCollection(section: LibrarySection, entries: List<OsmiumEntry>, 
         )
     }
 }
+
+private val mediaTypes = listOf(null) + MediaKind.entries
 
 private enum class MediaSize(val label: String) {
     AnySize("Any size"), Small("Under 1 MB"), Medium("1–10 MB"), Large("Over 10 MB");
@@ -227,35 +248,36 @@ private fun MediaCollection(media: List<OsmiumMedia>, dispatch: (String, String?
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MediaFilter("All", kind == null) { kind = null }
-                MediaKind.entries.forEach { option ->
-                    MediaFilter(option.label, kind == option) { kind = option }
-                }
-            }
-            Row(
-                Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                MediaSize.entries.forEach { option ->
-                    MediaFilter(option.label, size == option) { size = option }
-                }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                MediaFilter(mediaTypes, kind, { it?.label ?: "All types" }) { kind = it }
+                MediaFilter(MediaSize.entries, size, MediaSize::label) { size = it }
             }
         }
     }
 }
 
 @Composable
-private fun MediaFilter(label: String, selected: Boolean, onClick: () -> Unit) {
-    FilterChip(
-        modifier = Modifier.heightIn(min = 48.dp),
-        selected = selected,
-        onClick = onClick,
-        label = { Text(label) },
-        leadingIcon = if (selected) {
-            { Icon(OsmiumIcons.Check, null, modifier = Modifier.size(16.dp)) }
-        } else null,
-    )
+private fun <T> MediaFilter(options: List<T>, value: T, label: (T) -> String, onSelect: (T) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        FilterChip(
+            selected = value != options.first(),
+            onClick = { expanded = true },
+            modifier = Modifier.heightIn(min = 48.dp),
+            label = { Text(label(value)) },
+            trailingIcon = { Icon(OsmiumIcons.ChevronDown, null, Modifier.size(18.dp)) },
+        )
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(label(option)) },
+                    modifier = Modifier.semantics { selected = value == option },
+                    trailingIcon = { if (value == option) Icon(OsmiumIcons.Check, null) },
+                    onClick = { expanded = false; onSelect(option) },
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -284,6 +306,7 @@ private fun <T : Any> LibraryCollection(
         selectedId?.let { selected -> items.firstOrNull { id(it) == selected } } ?: items.firstOrNull()
     } else null
     val media = section == LibrarySection.Media
+    val context = LocalContext.current
     Row(Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.width(listWidth).fillMaxHeight(),
@@ -308,41 +331,20 @@ private fun <T : Any> LibraryCollection(
             itemsIndexed(items, key = { _, item -> id(item) }) { index, item ->
                 val itemId = id(item)
                 val label = title(item)
-                val shapes = ListItemDefaults.segmentedShapes(index, items.size)
-                val leading: @Composable () -> Unit = { LibraryGlyph(media, itemId, label) }
-                val headline: @Composable () -> Unit = {
-                    Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-                val supporting: @Composable () -> Unit = {
-                    Text(
-                        remember(item, summary) { summary(item) },
-                        maxLines = if (media) Int.MAX_VALUE else 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (expanded) {
-                    SegmentedListItem(
-                        selected = item == selection,
-                        onClick = { selectedId = itemId },
-                        shapes = shapes,
-                        modifier = Modifier.heightIn(min = 56.dp),
-                        leadingContent = leading,
-                        supportingContent = supporting,
-                        content = headline,
-                    )
-                } else {
-                    SegmentedListItem(
-                        onClick = { dispatch(section.openAction, itemId) },
-                        shapes = shapes,
-                        modifier = Modifier.heightIn(min = 56.dp),
-                        leadingContent = leading,
-                        supportingContent = supporting,
-                        trailingContent = {
-                            LibraryMenu(section, itemId, label, dispatch, onRemove = { removalId = itemId })
-                        },
-                        content = headline,
-                    )
-                }
+                val file = item as? OsmiumMedia
+                CollectionRow(
+                    index = index, count = items.size, label = label,
+                    summary = file?.kind?.label ?: summary(item),
+                    fileSize = file?.let { remember(context, it.sizeBytes) { Formatter.formatFileSize(context, it.sizeBytes) } },
+                    leading = { LibraryGlyph(media, label) },
+                    selected = if (expanded) item == selection else null,
+                    onClick = {
+                        if (expanded) selectedId = itemId else dispatch(section.openAction, itemId)
+                    },
+                    trailing = {
+                        LibraryMenu(section, itemId, label, dispatch, onRemove = { removalId = itemId })
+                    },
+                )
             }
         }
         if (selection != null) {
@@ -381,7 +383,7 @@ private fun <T : Any> LibraryCollection(
 }
 
 @Composable
-private fun LibraryGlyph(media: Boolean, id: String, title: String) {
+private fun LibraryGlyph(media: Boolean, title: String) {
     Box(Modifier.clearAndSetSemantics {}) {
         if (media) {
             Surface(
@@ -392,7 +394,7 @@ private fun LibraryGlyph(media: Boolean, id: String, title: String) {
                 Box(contentAlignment = Alignment.Center) { Icon(OsmiumIcons.Download, null) }
             }
         } else {
-            SiteGlyph(title, id, 40)
+            SiteGlyph(title)
         }
     }
 }
@@ -427,12 +429,12 @@ private fun LibraryDetail(
     dispatch: (String, String?) -> Unit,
     onRemove: () -> Unit,
 ) {
-    Surface(modifier, shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+    GlassSurface(modifier, shape = MaterialTheme.shapes.extraLarge) {
         Column(
             modifier = Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            LibraryGlyph(section == LibrarySection.Media, id, title)
+            LibraryGlyph(section == LibrarySection.Media, title)
             Text(title, modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
             Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (mimeType != null) Text(mimeType, style = MaterialTheme.typography.bodyMedium)
@@ -466,9 +468,9 @@ private fun LibraryActions(
             }
             val modifier = Modifier.heightIn(min = 48.dp)
             if (primary) {
-                Button(onClick = onClick, modifier = modifier, content = content)
+                Button(onClick = onClick, modifier = modifier, contentPadding = PaddingValues(horizontal = 16.dp), content = content)
             } else {
-                TextButton(onClick = onClick, modifier = modifier, content = content)
+                TextButton(onClick = onClick, modifier = modifier, contentPadding = PaddingValues(horizontal = 16.dp), content = content)
             }
         }
     }

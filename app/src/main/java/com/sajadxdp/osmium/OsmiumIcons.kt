@@ -72,7 +72,7 @@ object OsmiumIcons {
     }
 
     val Share: ImageVector = icon("Share") {
-        stroke("M18,5.5A2.75,2.75 0,1 1,18,11A2.75,2.75 0,1 1,18,5.5Z M6,12A2.75,2.75 0,1 1,6,17.5A2.75,2.75 0,1 1,6,12Z M18,18.5A2.75,2.75 0,1 1,18,13.5A2.75,2.75 0,1 1,18,18.5Z M15.7,7.4L8.3,10.6 M8.3,13.4L15.7,16.6")
+        stroke("M18,3A2.5,2.5 0,1 1,18,8A2.5,2.5 0,1 1,18,3Z M6,9.5A2.5,2.5 0,1 1,6,14.5A2.5,2.5 0,1 1,6,9.5Z M18,16A2.5,2.5 0,1 1,18,21A2.5,2.5 0,1 1,18,16Z M15.8,6.7L8.2,10.8 M8.2,13.2L15.8,17.3")
     }
 
     val History: ImageVector = icon("History") {
@@ -84,7 +84,7 @@ object OsmiumIcons {
     }
 
     val Info: ImageVector = icon("Info") {
-        stroke("M12,3.5A8.5,8.5 0,1 1,3.5,12A8.5,8.5 0,1 1,12,3.5Z M12,11V16.5 M12,7.5H12.01")
+        stroke("M12,3.5A8.5,8.5 0,1 1,12,20.5A8.5,8.5 0,1 1,12,3.5Z M12,11V16.5 M12,7.5H12.01")
     }
 
     val Trash: ImageVector = icon("Trash") {
@@ -128,7 +128,11 @@ object OsmiumIcons {
     }
 
     val ChevronRight: ImageVector = icon("ChevronRight", autoMirror = true) {
-        stroke("M9,5.5L15.5,12L9,18.5")
+        stroke("M8.75,5.5L15.25,12L8.75,18.5")
+    }
+
+    val ChevronDown: ImageVector = icon("ChevronDown") {
+        stroke("M5.5,8.75L12,15.25L18.5,8.75")
     }
 
     val Download: ImageVector = icon("Download") {

@@ -1,5 +1,6 @@
 package com.sajadxdp.osmium
 
+import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -46,6 +47,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -70,14 +72,22 @@ internal fun SettingsPanel(state: OsmiumUiState, dispatch: (String, String?) -> 
     SettingsPage("Settings", onBack = { dispatch("close_panel", null) }, flexible = true) {
         item {
             SettingsSection("Appearance") {
-                Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
+                GlassSurface(shape = MaterialTheme.shapes.large) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        ThemePicker(state.theme) { dispatch("theme", it) }
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ThemePicker(state.theme) { dispatch("theme", it) }
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                Text(
+                                    "System follows your device theme and wallpaper colors.",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
                         PageTextSize(state.textSize) { dispatch("text_size", it.toString()) }
                     }
                 }
                 SettingSwitch(
-                    "Full web accessibility tree",
+                    OsmiumIcons.Mobile, "Full web accessibility tree",
                     "Expose all page controls to Android screen readers. Complex pages may use more memory.",
                     state.fullAccessibilityTree,
                 ) { dispatch("full_accessibility_tree", it.toString()) }
@@ -89,7 +99,7 @@ internal fun SettingsPanel(state: OsmiumUiState, dispatch: (String, String?) -> 
                     Modifier.selectableGroup(),
                     verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
                 ) {
-                    val colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+                    val colors = ListItemDefaults.segmentedColors(containerColor = glass.row)
                     searchEngines.forEachIndexed { index, engine ->
                         val current = engine == state.searchEngine
                         SegmentedListItem(
@@ -216,11 +226,12 @@ private fun SettingsPage(
     }
     // The shell owns system insets and supplies a single unobstructed pane.
     val insets = WindowInsets(0, 0, 0, 0)
+    val barColors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = glass.row)
     Column(Modifier.fillMaxSize().nestedScroll(scroll.nestedScrollConnection), horizontalAlignment = Alignment.CenterHorizontally) {
         if (flexible) {
-            LargeFlexibleTopAppBar(title = titleContent, navigationIcon = back, windowInsets = insets, scrollBehavior = scroll)
+            LargeFlexibleTopAppBar(title = titleContent, navigationIcon = back, windowInsets = insets, scrollBehavior = scroll, colors = barColors)
         } else {
-            TopAppBar(title = titleContent, navigationIcon = back, windowInsets = insets, scrollBehavior = scroll)
+            TopAppBar(title = titleContent, navigationIcon = back, windowInsets = insets, scrollBehavior = scroll, colors = barColors)
         }
         LazyColumn(
             modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth().weight(1f),
@@ -318,7 +329,7 @@ private fun PageTextSize(size: Float, onChange: (Float) -> Unit) {
 @Composable
 private fun TrackingProtection(state: OsmiumUiState, dispatch: (String, String?) -> Unit) {
     SettingSwitch(
-        "Tracking protection",
+        OsmiumIcons.Shield, "Tracking protection",
         "Block known trackers, cryptominers and fingerprinting scripts.",
         state.trackingProtection,
     ) { dispatch("tracking_protection", it.toString()) }
@@ -339,27 +350,14 @@ private fun UpdateTile(state: OsmiumUiState, dispatch: (String, String?) -> Unit
 @Composable
 private fun ClearOptions(dispatch: (String, String?) -> Unit) {
     var confirmHistory by rememberSaveable { mutableStateOf(false) }
-    Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
-        SegmentedListItem(
-            onClick = { confirmHistory = true },
-            shapes = ListItemDefaults.segmentedShapes(0, 2),
-            colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-            modifier = Modifier.semantics { role = Role.Button },
-            leadingContent = { Icon(OsmiumIcons.History, null) },
-            supportingContent = { Text("Remove visits only. Keep tabs, bookmarks and site data.") },
-        ) { Text("Clear history") }
-        SegmentedListItem(
-            onClick = { dispatch("clear_data", null) },
-            shapes = ListItemDefaults.segmentedShapes(1, 2),
-            colors = ListItemDefaults.segmentedColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                leadingContentColor = MaterialTheme.colorScheme.error,
-            ),
-            modifier = Modifier.semantics { role = Role.Button },
-            leadingContent = { Icon(OsmiumIcons.Trash, null) },
-            supportingContent = { Text("Close tabs and remove history, cookies, cache and site data. Keep bookmarks and downloads.") },
-        ) { Text("Clear browsing data") }
+    SettingTile(OsmiumIcons.History, "Clear history", "Remove visits only. Keep tabs, bookmarks and site data.") {
+        confirmHistory = true
     }
+    SettingTile(
+        OsmiumIcons.Trash, "Clear browsing data",
+        "Close tabs and remove history, cookies, cache and site data. Keep bookmarks and downloads.",
+        iconTint = MaterialTheme.colorScheme.error,
+    ) { dispatch("clear_data", null) }
     if (confirmHistory) {
         AlertDialog(
             onDismissRequest = { confirmHistory = false },

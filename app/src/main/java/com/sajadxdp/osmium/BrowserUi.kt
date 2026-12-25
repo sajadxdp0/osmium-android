@@ -48,6 +48,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SearchBarDefaults
@@ -68,17 +69,24 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.FrameRateCategory
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.preferredFrameRate
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -269,8 +277,21 @@ private fun PageProgress(rendered: Boolean, modifier: Modifier, progress: () -> 
     if (started) {
         LinearProgressIndicator(
             progress = progress,
-            modifier = modifier.fillMaxWidth().height(4.dp),
-            trackColor = MaterialTheme.colorScheme.surfaceContainer,
+            // Mask a single measured bar rather than interpolating four fake stages.
+            // TalkBack and the fill still follow Gecko's exact progress.
+            modifier = modifier.fillMaxWidth().height(4.dp).drawWithCache {
+                val gap = 4.dp.toPx()
+                val width = (size.width - 3 * gap) / 4
+                val mask = Path()
+                repeat(4) { index ->
+                    val x = index * (width + gap)
+                    mask.addRoundRect(RoundRect(x, 0f, x + width, size.height, size.height / 2, size.height / 2))
+                }
+                onDrawWithContent { clipPath(mask) { this@onDrawWithContent.drawContent() } }
+            },
+            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            gapSize = 4.dp,
+            drawStopIndicator = {},
         )
     } else if (!rendered) {
         var waiting by remember { mutableStateOf(false) }
@@ -281,7 +302,7 @@ private fun PageProgress(rendered: Boolean, modifier: Modifier, progress: () -> 
             waiting = true
         }
         if (waiting) {
-            Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            GlassSurface(shape = MaterialTheme.shapes.large, fill = glass.overlay) {
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (animate) {
                         LoadingIndicator(Modifier.size(40.dp))
@@ -335,27 +356,32 @@ private fun AddressDock(
     val height = if (compact) 48.dp else SearchBarDefaults.InputFieldHeight
     val colors = MaterialTheme.colorScheme
     val fieldColor by animateColorAsState(
-        if (editing) colors.surface else colors.surfaceContainerHigh,
+        if (editing) colors.surface else Color.Transparent,
         MaterialTheme.motionScheme.fastEffectsSpec(), label = "Address focus",
     )
-    Surface(color = colors.surfaceContainer) {
+    // While typing the keyboard moves this row over the viewport, not just over our canvas.
+    Surface(color = if (editing) colors.surface else Color.Transparent, contentColor = colors.onSurface) {
         Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = if (compact) 0.dp else 8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = {
-                        when {
-                            editing -> cancel()
-                            state.readerContent != null -> dispatch("reader_close", null)
-                            else -> dispatch("back", null)
-                        }
-                    },
-                    enabled = editing || hasPage || state.canGoBack,
-                    modifier = Modifier.size(48.dp),
-                ) { Icon(OsmiumIcons.Back, if (editing) "Cancel editing" else "Back") }
+                if (editing || hasPage || state.canGoBack) {
+                    IconButton(
+                        onClick = {
+                            when {
+                                editing -> cancel()
+                                state.readerContent != null -> dispatch("reader_close", null)
+                                else -> dispatch("back", null)
+                            }
+                        },
+                        modifier = Modifier.size(48.dp),
+                    ) { Icon(OsmiumIcons.Back, if (editing) "Cancel editing" else "Back") }
+                }
+                val shape = SearchBarDefaults.inputFieldShape
                 Surface(
-                    modifier = Modifier.weight(1f).padding(end = if (editing) 0.dp else 48.dp).heightIn(min = height),
-                    shape = SearchBarDefaults.inputFieldShape,
+                    modifier = Modifier.weight(1f).padding(end = if (editing) 0.dp else 48.dp)
+                        .heightIn(min = height).glassPane(shape, glass.chrome),
+                    shape = shape,
                     color = fieldColor,
+                    contentColor = colors.onSurface,
                     border = if (editing) BorderStroke(2.dp, colors.primary) else null,
                 ) {
                     if (address != null) {
@@ -388,7 +414,10 @@ private fun AddressDock(
                 }
             }
             if (!editing) {
-                IconButton(onClick = openMenu, modifier = Modifier.align(Alignment.CenterEnd).size(48.dp)) {
+                IconButton(
+                    onClick = openMenu,
+                    modifier = Modifier.align(Alignment.CenterEnd).size(48.dp),
+                ) {
                     Icon(OsmiumIcons.Menu, "More")
                 }
             }
@@ -502,9 +531,9 @@ private fun AddressSuggestions(
             }
         }
     }
-    Surface(
+    GlassSurface(
         modifier = Modifier.widthIn(max = 800.dp).fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-        shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(24.dp), fill = glass.overlay,
     ) {
         val listState = rememberLazyListState()
         LaunchedEffect(query) {
@@ -541,11 +570,11 @@ private fun SuggestionRow(icon: ImageVector, label: String, value: String, title
         Column(Modifier.weight(1f)) {
             Text(
                 if (title.isBlank()) label else "$label · $title", style = MaterialTheme.typography.titleSmall,
-                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
             )
             Text(
                 value, style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
             )
         }
     }
@@ -574,7 +603,7 @@ private fun FindBar(state: OsmiumUiState, dispatch: (String, String?) -> Unit) {
         }
     }
     val wide = LocalPaneWidth.current >= 520.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+    Surface(color = Color.Transparent, contentColor = MaterialTheme.colorScheme.onSurface) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 OsmiumSearchField(
@@ -670,29 +699,47 @@ private fun PageError(state: OsmiumUiState, dispatch: (String, String?) -> Unit)
 internal fun HomeContent(state: OsmiumUiState, dispatch: (String, String?) -> Unit) {
     val width = LocalPaneWidth.current
     val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-    val columns = ((minOf(width, 800.dp) - 32.dp) / (88.dp * fontScale)).toInt().coerceIn(1, 6)
+    val columns = ((minOf(width, 800.dp) - 24.dp) / (104.dp * fontScale + 8.dp)).toInt().coerceIn(1, 6)
     val compactHeading = width < 96.dp + 136.dp * fontScale
+    val empty = state.bookmarks.isEmpty() && state.history.isEmpty()
     LazyColumn(
-        modifier = Modifier.widthIn(max = 800.dp).fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.widthIn(max = 800.dp).fillMaxSize().preferredFrameRate(FrameRateCategory.High),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp, if (empty) Alignment.CenterVertically else Alignment.Top),
     ) {
         item {
-            Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                OsmiumBrandMark(48.dp, contentDescription = null)
-                Spacer(Modifier.width(16.dp))
-                Text(
-                    "Osmium", Modifier.semantics { heading() },
-                    style = if (compactHeading) MaterialTheme.typography.headlineSmallEmphasized else MaterialTheme.typography.headlineLargeEmphasized,
-                )
+            val heading = if (compactHeading) MaterialTheme.typography.headlineSmallEmphasized else MaterialTheme.typography.headlineLargeEmphasized
+            if (empty) {
+                Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    GlassBrandMark()
+                    Spacer(Modifier.height(16.dp))
+                    Text("Osmium", Modifier.semantics { heading() }, style = heading)
+                }
+            } else {
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OsmiumBrandMark(48.dp)
+                    Spacer(Modifier.width(16.dp))
+                    Text("Osmium", Modifier.semantics { heading() }, style = heading)
+                }
             }
         }
         if (state.bookmarks.isEmpty()) {
             item {
-                Text(
-                    "Bookmark a page to keep it here.", style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    GlassSurface(shape = MaterialTheme.shapes.large, onClick = { dispatch("bookmarks", null) }) {
+                        Row(
+                            Modifier.heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(OsmiumIcons.Bookmark, null, tint = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                "Bookmark a page to keep it here.", style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
             }
         } else {
             item { HomeSection("Saved sites") { dispatch("bookmarks", null) } }
@@ -702,16 +749,17 @@ internal fun HomeContent(state: OsmiumUiState, dispatch: (String, String?) -> Un
                         val index = row * columns + column
                         if (index < minOf(6, state.bookmarks.size)) {
                             val entry = state.bookmarks[index]
-                            Surface(
-                                onClick = { dispatch("open_entry", entry.url) }, modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer,
+                            val label = entryLabel(entry)
+                            GlassSurface(
+                                modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.extraLarge,
+                                onClick = { dispatch("open_entry", entry.url) },
                             ) {
-                                Column(Modifier.padding(horizontal = 8.dp, vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    SiteGlyph(entryLabel(entry), entry.url, 48)
+                                Column(Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                    SiteGlyph(label, 48)
                                     Spacer(Modifier.height(8.dp))
                                     Text(
-                                        entryLabel(entry), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelLarge,
-                                        minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                        label, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelLarge,
+                                        maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
                                     )
                                 }
                             }
@@ -722,23 +770,18 @@ internal fun HomeContent(state: OsmiumUiState, dispatch: (String, String?) -> Un
         }
         if (state.history.isNotEmpty()) {
             item { HomeSection("Recent visits") { dispatch("history", null) } }
-            items(minOf(3, state.history.size)) { index ->
-                val entry = state.history[index]
-                Surface(
-                    onClick = { dispatch("open_entry", entry.url) }, shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                ) {
-                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        SiteGlyph(entryLabel(entry), entry.url, 40)
-                        Spacer(Modifier.width(16.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(entryLabel(entry), style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                urlHost(entry.url), style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Icon(OsmiumIcons.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            item {
+                val count = minOf(3, state.history.size)
+                Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                    repeat(count) { index ->
+                        val entry = state.history[index]
+                        val label = entryLabel(entry)
+                        CollectionRow(
+                            index = index, count = count, label = label, summary = urlHost(entry.url),
+                            leading = { SiteGlyph(label) },
+                            trailing = { Icon(OsmiumIcons.ChevronRight, null) },
+                            onClick = { dispatch("open_entry", entry.url) },
+                        )
                     }
                 }
             }

@@ -1,5 +1,6 @@
 package com.sajadxdp.osmium
 
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialExpressiveTheme
@@ -7,17 +8,26 @@ import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 // Tonal palettes derived from the canonical #C83D4F Osmium brand seed.
-// Wallpaper colors are intentionally never sampled: Osmium must look like itself.
+// Explicit Light and Dark keep the brand palette, as do pre-Android 12 devices.
+// Small primary labels sit directly on the rose and violet highlights.
+private val lightPrimary = Color(0xFF9F1329)
+
 private val OsmiumLightScheme = lightColorScheme(
-    primary = Color(0xFFB92034),
+    primary = lightPrimary,
     onPrimary = Color(0xFFFFFFFF),
     primaryContainer = Color(0xFFFFDADC),
     onPrimaryContainer = Color(0xFF40000D),
@@ -36,7 +46,7 @@ private val OsmiumLightScheme = lightColorScheme(
     onSurface = Color(0xFF24191A),
     surfaceVariant = Color(0xFFF4DDDF),
     onSurfaceVariant = Color(0xFF524345),
-    surfaceTint = Color(0xFFB92034),
+    surfaceTint = lightPrimary,
     inverseSurface = Color(0xFF392D2E),
     inverseOnSurface = Color(0xFFF8E2E3),
     error = Color(0xFFBA1A1A),
@@ -72,7 +82,7 @@ private val OsmiumDarkScheme = darkColorScheme(
     onPrimary = Color(0xFF67001A),
     primaryContainer = Color(0xFF8F1528),
     onPrimaryContainer = Color(0xFFFFDADC),
-    inversePrimary = Color(0xFFB92034),
+    inversePrimary = lightPrimary,
     secondary = Color(0xFFE6BDC3),
     onSecondary = Color(0xFF442C31),
     secondaryContainer = Color(0xFF5C4247),
@@ -159,13 +169,24 @@ private val OsmiumShapes = Shapes(
 @Composable
 fun OsmiumTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    followSystem: Boolean = true,
     content: @Composable () -> Unit,
 ) {
+    val dynamic = followSystem && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val colors = if (dynamic) {
+        val context = LocalContext.current
+        remember(context, LocalConfiguration.current, darkTheme) {
+            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        }
+    } else if (darkTheme) OsmiumDarkScheme else OsmiumLightScheme
+    val panes = remember(colors, darkTheme, dynamic) { GlassPalette(darkTheme, colors, dynamic) }
     MaterialExpressiveTheme(
-        colorScheme = if (darkTheme) OsmiumDarkScheme else OsmiumLightScheme,
+        colorScheme = colors,
         motionScheme = MotionScheme.expressive(),
         shapes = OsmiumShapes,
         typography = OsmiumTypography,
-        content = content,
+        content = {
+            CompositionLocalProvider(LocalGlass provides panes, content = content)
+        },
     )
 }

@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,13 +20,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -63,10 +62,11 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -75,8 +75,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
 import org.json.JSONObject
@@ -126,7 +126,7 @@ internal fun TabsPanel(state: OsmiumUiState, dispatch: (String, String?) -> Unit
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 148.dp),
+                columns = GridCells.Adaptive(minSize = 156.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)),
                 state = grid,
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(vertical = 8.dp),
@@ -241,10 +241,10 @@ internal fun TabsPanel(state: OsmiumUiState, dispatch: (String, String?) -> Unit
 
 @Composable
 private fun TabGroupFilters(groups: List<String>, filter: String?, onFilter: (String?) -> Unit) {
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { GroupChip("All", filter == null) { onFilter(null) } }
-        item { GroupChip("Ungrouped", filter == Ungrouped) { onFilter(Ungrouped) } }
-        items(groups, key = { it }) { name -> GroupChip(name, filter == name) { onFilter(name) } }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        GroupChip("All", filter == null) { onFilter(null) }
+        GroupChip("Ungrouped", filter == Ungrouped) { onFilter(Ungrouped) }
+        groups.forEach { name -> GroupChip(name, filter == name) { onFilter(name) } }
     }
 }
 
@@ -254,7 +254,7 @@ private fun GroupChip(label: String, selected: Boolean, onClick: () -> Unit) {
         selected = selected,
         onClick = onClick,
         modifier = Modifier.widthIn(max = 240.dp).heightIn(min = 48.dp),
-        label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        label = { Text(label, maxLines = 1, overflow = TextOverflow.MiddleEllipsis) },
         leadingIcon = if (selected) ({ Icon(OsmiumIcons.Check, null, Modifier.size(16.dp)) }) else null,
     )
 }
@@ -271,40 +271,39 @@ private fun TabCard(
     val title = tab.title.ifBlank { host.ifBlank { "New tab" } }
     val colors = MaterialTheme.colorScheme
     val contentColor = if (tab.active) colors.onPrimaryContainer else colors.onSurface
+    val shape = MaterialTheme.shapes.extraLarge
+    val pane = if (tab.active) Modifier else Modifier.glassPane(shape)
     Card(
         onClick = onClick,
-        modifier = modifier.semantics { selected = tab.active },
-        shape = MaterialTheme.shapes.extraLarge,
+        modifier = modifier.semantics { selected = tab.active }.then(pane),
+        shape = shape,
         border = if (tab.active) BorderStroke(2.dp, colors.primary) else null,
         colors = CardDefaults.cardColors(
-            containerColor = if (tab.active) colors.primaryContainer else colors.surfaceContainer,
+            containerColor = if (tab.active) colors.primaryContainer else Color.Transparent,
             contentColor = contentColor,
         ),
     ) {
-        Column(Modifier.fillMaxWidth().padding(8.dp)) {
+        // The 24dp control radius plus this inset matches the 36dp card corners.
+        Column(Modifier.fillMaxWidth().padding(12.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TabGlyph(host.ifBlank { title }, tab.active, tab.loading)
+                TabGlyph(if (title == tab.url) host else title, tab.active, tab.loading)
                 IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
                     Icon(OsmiumIcons.Close, "Close $title")
                 }
             }
-            Column(Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) {
+            Column(Modifier.padding(horizontal = 4.dp, vertical = 8.dp)) {
                 Text(
-                    title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    minLines = 2,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                    title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        host,
+                        host.ifBlank { "Start page" },
                         modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
                         color = if (tab.active) contentColor else colors.onSurfaceVariant,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        overflow = TextOverflow.MiddleEllipsis,
                     )
                     if (tab.desktopMode) Icon(OsmiumIcons.Desktop, "Desktop site", Modifier.size(16.dp))
                 }
@@ -314,12 +313,15 @@ private fun TabCard(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics {
                     contentDescription = "Organize $title" + (tab.groupName?.let { ", group $it" } ?: "")
                 },
-                colors = ButtonDefaults.textButtonColors(contentColor = if (tab.active) contentColor else colors.primary),
-                contentPadding = PaddingValues(horizontal = 8.dp),
+                colors = ButtonDefaults.textButtonColors(
+                    containerColor = colors.surface.copy(alpha = .42f),
+                    contentColor = colors.onSurface,
+                ),
+                contentPadding = PaddingValues(horizontal = 12.dp),
             ) {
                 Icon(OsmiumIcons.Tabs, null, Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(tab.groupName ?: "Group", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(tab.groupName ?: "Group", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
             }
         }
     }
@@ -348,20 +350,15 @@ private fun TabGlyph(label: String, active: Boolean, loading: Boolean) {
             }.clearAndSetSemantics {},
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                label.first().uppercaseChar().toString(),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = if (active) colors.onPrimary else colors.onSecondaryContainer,
-            )
+            SiteInitial(label, if (active) colors.onPrimary else colors.onSecondaryContainer)
         }
         if (loading) {
             CircularProgressIndicator(
-                modifier = Modifier.fillMaxSize().semantics { contentDescription = "Loading" },
-                strokeWidth = 2.dp,
+                modifier = Modifier.matchParentSize().semantics { contentDescription = "Loading" },
+                strokeWidth = 2.dp, gapSize = 4.dp, trackColor = colors.outlineVariant,
             )
         }
-        if (active) {
+        if (active && !loading) {
             Icon(
                 OsmiumIcons.Check,
                 contentDescription = null,
@@ -381,9 +378,8 @@ private fun NewTabButton(groups: List<String>, onNewTab: (String?) -> Unit) {
         return
     }
     var expanded by remember { mutableStateOf(false) }
-    val direction = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1f else -1f
     val angle by animateFloatAsState(
-        targetValue = (if (expanded) -90f else 90f) * direction,
+        targetValue = if (expanded) 180f else 0f,
         animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "Tab group menu",
     )
@@ -406,7 +402,7 @@ private fun NewTabButton(groups: List<String>, onNewTab: (String?) -> Unit) {
                 shapes = SplitButtonDefaults.trailingButtonShapesFor(56.dp),
             ) {
                 Icon(
-                    OsmiumIcons.ChevronRight,
+                    OsmiumIcons.ChevronDown,
                     contentDescription = "New tab in group",
                     modifier = Modifier.graphicsLayer { rotationZ = angle },
                 )
@@ -449,8 +445,6 @@ private fun OrganizeTabDialog(
                     tab.title.ifBlank { tab.url.ifBlank { "New tab" } },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 if (groups.isNotEmpty()) {
                     Text("Move to group", Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleSmall)

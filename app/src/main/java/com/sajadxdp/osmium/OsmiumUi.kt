@@ -137,7 +137,7 @@ fun OsmiumApp(
         dispatch(action, null)
     }
 
-    OsmiumTheme(darkTheme = dark) {
+    OsmiumTheme(darkTheme = dark, followSystem = state.theme == "system") {
         Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxSize()) {
             AdaptiveShell(state, fullScreen, browsing && editing, onSelect = { dispatch(it, null) }) { tabletop ->
                 BackPreview(state.panel, onCommit = { dispatch("close_panel", null) }) {
@@ -171,12 +171,15 @@ fun OsmiumApp(
                     initialValue = SheetValue.Hidden,
                     enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
                 )
+                // The outer modifier precedes Material's drag offset. Let the moving
+                // sheet own its backing so controls never slide over exposed page text.
                 ModalBottomSheet(
                     onDismissRequest = dismiss,
                     sheetState = sheetState,
                     shape = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp),
                     modifier = Modifier.sheetPane(),
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    containerColor = glass.sheet,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
                 ) {
                     when (current) {
                         PageSheet.Menu -> MenuSheet(state, dismiss) { action, payload ->
@@ -234,19 +237,19 @@ private fun SiteInfoSheet(state: OsmiumUiState, dispatch: (String, String?) -> U
         )
         Spacer(Modifier.padding(top = 8.dp))
         SettingSwitch(
-            "Tracking protection for all sites",
+            OsmiumIcons.Shield, "Tracking protection for all sites",
             if (state.trackingProtection) "Blocks known trackers, cryptominers, and fingerprinting." else "Disabled for all browsing sessions.",
             state.trackingProtection,
         ) { dispatch("tracking_protection", it.toString()) }
         Text(
             "Camera, microphone, location, and other site permissions are denied by default. Search queries go to ${state.searchEngine}.",
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 18.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         SettingTile(OsmiumIcons.Shield, "Verification help", "Find a linked tab or get help with repeated checks.") {
             dispatch("verification_help", null)
         }
-        TextButton(onClick = dismiss, modifier = Modifier.padding(start = 6.dp)) { Text("Done") }
+        TextButton(onClick = dismiss) { Text("Done") }
     }
 }

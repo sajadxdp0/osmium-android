@@ -5,7 +5,7 @@
     <color name="osmium_on_brand">#FFFFFF</color>
 
     <!-- Material 3 tonal family derived from the brand seed. -->
-    <color name="osmium_primary_light">#B92034</color>
+    <color name="osmium_primary_light">#9F1329</color>
     <color name="osmium_primary_dark">#FFB2BB</color>
     <color name="osmium_primary_container_light">#FFDADC</color>
     <color name="osmium_primary_container_dark">#8F1528</color>

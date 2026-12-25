@@ -1,11 +1,11 @@
 package com.sajadxdp.osmium
 
 import android.net.Uri
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,19 +27,25 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -50,6 +56,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -64,21 +71,74 @@ internal fun urlScheme(raw: String): String = Uri.parse(raw).scheme?.lowercase()
 internal fun entryLabel(entry: OsmiumEntry): String = entry.title.ifBlank { urlHost(entry.url).ifBlank { entry.url } }
 
 @Composable
-internal fun SiteGlyph(label: String, url: String, size: Int = 44) {
-    val letter = (label.firstOrNull() ?: urlHost(url).firstOrNull() ?: '•').uppercaseChar()
+internal fun SiteGlyph(label: String, size: Int = 40) {
     Surface(
         shape = CircleShape,
         color = MaterialTheme.colorScheme.primaryContainer,
         modifier = Modifier.size(size.dp).clearAndSetSemantics {},
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Text(
-                letter.toString(),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-            )
+            SiteInitial(label, MaterialTheme.colorScheme.onPrimaryContainer)
         }
+    }
+}
+
+@Composable
+internal fun SiteInitial(label: String, color: Color) {
+    // A decorative initial must not split a supplementary Unicode character or
+    // contribute an extra, out-of-order syllable to the parent TalkBack label.
+    val initial = remember(label) {
+        val start = label.indexOfFirst { !it.isWhitespace() }
+        if (start < 0) "•" else String(Character.toChars(Character.toUpperCase(label.codePointAt(start))))
+    }
+    Text(
+        initial, Modifier.clearAndSetSemantics {}, maxLines = 1,
+        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = color,
+    )
+}
+
+@Composable
+internal fun CollectionRow(
+    index: Int,
+    count: Int,
+    label: String,
+    summary: String,
+    leading: @Composable () -> Unit,
+    onClick: () -> Unit,
+    trailing: (@Composable () -> Unit)? = null,
+    selected: Boolean? = null,
+    fileSize: String? = null,
+) {
+    val shapes = ListItemDefaults.segmentedShapes(index, count)
+    val colors = ListItemDefaults.segmentedColors(containerColor = glass.row)
+    val headline: @Composable () -> Unit = {
+        Text(label, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+    }
+    val supporting: @Composable () -> Unit = {
+        val style = MaterialTheme.typography.bodyMedium
+        if (fileSize == null) {
+            Text(
+                summary, style = style.copy(textDirection = TextDirection.Ltr),
+                maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
+            )
+        } else {
+            // Wrap at the field boundary, never inside a file type or size.
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(summary, Modifier.padding(end = 8.dp).alignByBaseline(), style = style)
+                Text(fileSize, Modifier.alignByBaseline(), style = style.copy(fontFeatureSettings = "tnum"))
+            }
+        }
+    }
+    if (selected == null) {
+        SegmentedListItem(
+            onClick = onClick, shapes = shapes, colors = colors, leadingContent = leading,
+            supportingContent = supporting, trailingContent = trailing, content = headline,
+        )
+    } else {
+        SegmentedListItem(
+            selected = selected, onClick = onClick, shapes = shapes, colors = colors,
+            leadingContent = leading, supportingContent = supporting, content = headline,
+        )
     }
 }
 
@@ -93,10 +153,9 @@ internal fun OsmiumSearchField(
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
-    Surface(
+    GlassSurface(
         modifier = modifier.fillMaxWidth().heightIn(min = 56.dp),
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = CircleShape, fill = glass.chrome,
     ) {
         Row(
             modifier = Modifier.padding(start = 16.dp, end = 8.dp),
@@ -107,9 +166,9 @@ internal fun OsmiumSearchField(
                     leadingIcon,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(24.dp),
                 )
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(12.dp))
             }
             BasicTextField(
                 state = state,
@@ -199,66 +258,57 @@ internal fun SettingTile(
     title: String,
     detail: String,
     enabled: Boolean = true,
+    iconTint: Color = MaterialTheme.colorScheme.primary,
     onClick: (() -> Unit)? = null,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 64.dp)
-            .clip(MaterialTheme.shapes.medium)
-            .then(
-                if (onClick != null) Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-                else Modifier,
-            )
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surface, modifier = Modifier.size(40.dp)) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-            }
-        }
-        Spacer(Modifier.width(8.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLargeEmphasized)
-            Text(
-                detail,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        if (onClick != null) Icon(OsmiumIcons.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+    val action = if (onClick == null) Modifier else Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+    SettingRow(icon, title, detail, action, iconTint) {
+        if (onClick != null) Icon(OsmiumIcons.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable
 internal fun SettingSwitch(
+    icon: ImageVector,
     title: String,
     detail: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
+    val action = Modifier.toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+    SettingRow(icon, title, detail, action, MaterialTheme.colorScheme.primary) {
+        Switch(checked = checked, onCheckedChange = null)
+    }
+}
+
+@Composable
+private fun SettingRow(
+    icon: ImageVector,
+    title: String,
+    detail: String,
+    modifier: Modifier,
+    iconTint: Color,
+    trailing: @Composable () -> Unit,
+) {
+    val shape = MaterialTheme.shapes.large
+    val width = LocalPaneWidth.current.takeIf { it > 0.dp } ?: LocalWindowInfo.current.containerDpSize.width
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 64.dp)
-            .clip(MaterialTheme.shapes.medium)
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .padding(16.dp),
+        modifier = Modifier.fillMaxWidth().clip(shape).then(modifier).glassPane(shape).padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        // Share the same text column for actions and switches. On narrow panes
+        // give the decorative icon's space to large text, not to a smaller switch.
+        if (width >= 320.dp * LocalDensity.current.fontScale) {
+            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.size(40.dp)) {
+                Box(contentAlignment = Alignment.Center) { Icon(icon, null, tint = iconTint) }
+            }
+        }
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLargeEmphasized)
-            Text(
-                detail,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Spacer(Modifier.width(8.dp))
-        Switch(checked = checked, onCheckedChange = null)
+        trailing()
     }
 }
 

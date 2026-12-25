@@ -4,6 +4,7 @@ import android.animation.ValueAnimator
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.systemBars
@@ -25,13 +27,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationItemIconPosition
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.ShortNavigationBar
 import androidx.compose.material3.ShortNavigationBarItem
+import androidx.compose.material3.ShortNavigationBarItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.HingeInfo
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
@@ -42,16 +47,22 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.FrameRateCategory
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.dropShadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.preferredFrameRate
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
@@ -60,6 +71,8 @@ import kotlinx.coroutines.launch
 internal val LocalPaneWidth = compositionLocalOf { 0.dp }
 internal val LocalFirstPaneWidth = compositionLocalOf { 0.dp }
 internal val LocalHingeGap = compositionLocalOf { 0.dp }
+
+private val navigationShadow = Shadow(radius = 8.dp, color = Color(0x30452243), offset = DpOffset(0.dp, 3.dp))
 
 private enum class Destination(val label: String, val icon: ImageVector) {
     Browse("Browse", OsmiumIcons.Globe),
@@ -75,6 +88,9 @@ private fun Destinations(
     horizontal: Boolean,
     onSelect: (String) -> Unit,
 ) {
+    val colors = MaterialTheme.colorScheme
+    val shape = MaterialTheme.shapes.large
+    val pane = Modifier.dropShadow(shape, navigationShadow).glassPane(shape, glass.chrome)
     val content: @Composable () -> Unit = {
         for (item in Destination.entries) {
             val route = when (item) {
@@ -92,23 +108,41 @@ private fun Destinations(
             } else Modifier
             val icon: @Composable () -> Unit = {
                 if (item == Destination.Tabs) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(item.icon, null)
+                    // The count must not take space from the icon's centerline.
+                    BadgedBox(badge = {
                         Badge(
-                            modifier = Modifier.padding(start = 4.dp).clearAndSetSemantics {},
-                            containerColor = MaterialTheme.colorScheme.primary,
-                        ) { Text(if (count > 99) "99+" else count.toString()) }
-                    }
+                            modifier = Modifier.offset(x = 4.dp).clearAndSetSemantics {},
+                            containerColor = colors.primary,
+                        ) {
+                            // The accessible count is on the destination itself. Keep
+                            // the decorative counter inside the 48dp icon target.
+                            val badgeSize = with(LocalDensity.current) { 11.dp.toSp() }
+                            Text(if (count > 99) "99+" else count.toString(), fontSize = badgeSize, lineHeight = badgeSize, maxLines = 1)
+                        }
+                    }) { Icon(item.icon, null) }
                 } else {
                     Icon(if (selected && item == Destination.Library) OsmiumIcons.BookmarkFilled else item.icon, null)
                 }
             }
             if (rail) {
-                NavigationRailItem(selected, onClick, icon, modifier = modifier, label = label)
+                NavigationRailItem(
+                    selected, onClick, icon, modifier = modifier, label = label,
+                    colors = NavigationRailItemDefaults.colors(
+                        selectedIconColor = colors.onPrimaryContainer,
+                        selectedTextColor = colors.primary,
+                        indicatorColor = colors.primaryContainer,
+                    ),
+                )
             } else {
                 ShortNavigationBarItem(
                     selected, onClick, icon, label, modifier = modifier,
                     iconPosition = if (horizontal) NavigationItemIconPosition.Start else NavigationItemIconPosition.Top,
+                    colors = ShortNavigationBarItemDefaults.colors(
+                        selectedIconColor = colors.onPrimaryContainer,
+                        selectedIndicatorColor = colors.primaryContainer,
+                        selectedTextColorTopIconPosition = colors.primary,
+                        selectedTextColorStartIconPosition = colors.onPrimaryContainer,
+                    ),
                 )
             }
         }
@@ -116,17 +150,23 @@ private fun Destinations(
     val noInsets = WindowInsets(0, 0, 0, 0)
     if (rail) {
         NavigationRail(
-            modifier = Modifier.width(88.dp).fillMaxHeight(),
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier.width(88.dp).fillMaxHeight().padding(horizontal = 4.dp, vertical = 8.dp).then(pane),
+            containerColor = Color.Transparent,
             windowInsets = noInsets,
         ) {
             Column(
-                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) { content() }
         }
     } else {
-        ShortNavigationBar(windowInsets = noInsets, content = content)
+        ShortNavigationBar(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).then(pane),
+            containerColor = Color.Transparent,
+            windowInsets = noInsets,
+            content = content,
+        )
     }
 }
 
@@ -203,7 +243,10 @@ internal fun AdaptiveShell(
     val hinge = posture.hingeList.firstOrNull { it.isSeparating || it.isOccluding }
     val imeVisible = WindowInsets.isImeVisible
     val navigation = state.navigation
-    BoxWithConstraints(if (fullScreen) Modifier.fillMaxSize() else Modifier.fillMaxSize().windowInsetsPadding(safe)) {
+    val canvas = if (fullScreen) Modifier.fillMaxSize() else Modifier.fillMaxSize()
+        .glassBackdrop(webPage = navigation.panel == "browser" && state.url.isNotBlank())
+        .windowInsetsPadding(safe)
+    BoxWithConstraints(canvas) {
         val layout = layoutForHinge(
             hinge, maxWidth, maxHeight, density.density,
             with(density) { if (fullScreen) 0.dp else safe.getLeft(this, direction).toDp() },
@@ -257,7 +300,8 @@ internal fun BackPreview(panel: String, onCommit: () -> Unit, content: @Composab
             throw cancelled
         }
     }
-    val preview = if (panel == "browser") Modifier else Modifier.graphicsLayer {
+    // Vote for smooth native panel motion when drawing, never for the Gecko surface.
+    val preview = if (panel == "browser") Modifier else Modifier.preferredFrameRate(FrameRateCategory.High).graphicsLayer {
         val fraction = kotlin.math.abs(offset.value)
         translationX = size.width * .08f * offset.value
         scaleX = 1f - .04f * fraction
