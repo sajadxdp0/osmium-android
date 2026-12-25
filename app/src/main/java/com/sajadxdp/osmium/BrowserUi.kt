@@ -711,14 +711,14 @@ internal fun HomeContent(state: OsmiumUiState, dispatch: (String, String?) -> Un
             val heading = if (compactHeading) MaterialTheme.typography.headlineSmallEmphasized else MaterialTheme.typography.headlineLargeEmphasized
             if (empty) {
                 Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    GlassBrandMark()
+                    OsmiumBrandMark(80.dp)
                     Spacer(Modifier.height(16.dp))
                     Text("Osmium", Modifier.semantics { heading() }, style = heading)
                 }
             } else {
                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OsmiumBrandMark(48.dp)
-                    Spacer(Modifier.width(16.dp))
+                    OsmiumBrandMark(40.dp)
+                    Spacer(Modifier.width(12.dp))
                     Text("Osmium", Modifier.semantics { heading() }, style = heading)
                 }
             }

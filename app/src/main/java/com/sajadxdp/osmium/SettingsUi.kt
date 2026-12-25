@@ -1,6 +1,5 @@
 package com.sajadxdp.osmium
 
-import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -76,12 +75,10 @@ internal fun SettingsPanel(state: OsmiumUiState, dispatch: (String, String?) -> 
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             ThemePicker(state.theme) { dispatch("theme", it) }
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                Text(
-                                    "System follows your device theme and wallpaper colors.",
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                            Text(
+                                "System follows your device’s light or dark mode.",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                         PageTextSize(state.textSize) { dispatch("text_size", it.toString()) }
                     }
@@ -176,21 +173,20 @@ internal fun PrivacyPanel(state: OsmiumUiState, dispatch: (String, String?) -> U
 internal fun AboutPanel(state: OsmiumUiState, dispatch: (String, String?) -> Unit) {
     SettingsPage("About", onBack = { dispatch("close_panel", null) }) {
         item {
-            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.primaryContainer) {
-                Column(
-                    Modifier.fillMaxWidth().padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OsmiumBrandMark(80.dp)
-                    Text("Osmium", style = MaterialTheme.typography.headlineMediumEmphasized)
-                    Text("Version ${state.version}", textAlign = TextAlign.Center)
-                    Text(
-                        "Rust browser core · GeckoView engine",
-                        style = MaterialTheme.typography.bodyMedium,
-                        textAlign = TextAlign.Center,
-                    )
-                }
+            Column(
+                Modifier.fillMaxWidth().padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OsmiumBrandMark(80.dp)
+                Text("Osmium", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.headlineMediumEmphasized)
+                Text("Version ${state.version}", textAlign = TextAlign.Center)
+                Text(
+                    "Rust browser core · GeckoView engine",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
             }
         }
         item {

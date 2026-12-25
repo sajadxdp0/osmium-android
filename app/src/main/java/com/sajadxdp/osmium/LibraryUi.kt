@@ -388,7 +388,7 @@ private fun LibraryGlyph(media: Boolean, title: String) {
         if (media) {
             Surface(
                 modifier = Modifier.size(40.dp),
-                color = MaterialTheme.colorScheme.tertiaryContainer,
+                color = MaterialTheme.colorScheme.primaryContainer,
                 shape = MaterialTheme.shapes.medium,
             ) {
                 Box(contentAlignment = Alignment.Center) { Icon(OsmiumIcons.Download, null) }

@@ -137,7 +137,7 @@ fun OsmiumApp(
         dispatch(action, null)
     }
 
-    OsmiumTheme(darkTheme = dark, followSystem = state.theme == "system") {
+    OsmiumTheme(darkTheme = dark) {
         Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxSize()) {
             AdaptiveShell(state, fullScreen, browsing && editing, onSelect = { dispatch(it, null) }) { tabletop ->
                 BackPreview(state.panel, onCommit = { dispatch("close_panel", null) }) {

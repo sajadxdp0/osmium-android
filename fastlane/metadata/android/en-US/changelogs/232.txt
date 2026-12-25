@@ -1,0 +1,1 @@
+Osmium’s logo now appears without an extra frame on the start page and About screen. The browser uses one red palette on warm white or charcoal. System mode follows Android’s light or dark setting without changing colors to match your wallpaper.

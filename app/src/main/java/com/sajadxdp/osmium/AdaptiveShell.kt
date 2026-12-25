@@ -72,7 +72,7 @@ internal val LocalPaneWidth = compositionLocalOf { 0.dp }
 internal val LocalFirstPaneWidth = compositionLocalOf { 0.dp }
 internal val LocalHingeGap = compositionLocalOf { 0.dp }
 
-private val navigationShadow = Shadow(radius = 8.dp, color = Color(0x30452243), offset = DpOffset(0.dp, 3.dp))
+private val navigationShadow = Shadow(radius = 8.dp, color = Color.Black.copy(alpha = .12f), offset = DpOffset(0.dp, 3.dp))
 
 private enum class Destination(val label: String, val icon: ImageVector) {
     Browse("Browse", OsmiumIcons.Globe),
