@@ -63,8 +63,8 @@ android {
         applicationId = "computer.helium.mobile"
         minSdk = 28
         targetSdk = 37
-        versionCode = 24
-        versionName = "0.10.2"
+        versionCode = 25
+        versionName = "0.10.3"
     }
     splits {
         abi {

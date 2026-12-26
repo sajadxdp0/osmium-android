@@ -493,6 +493,6 @@ private fun ConfirmRemoval(title: String, message: String, confirmLabel: String,
         confirmButton = {
             TextButton(onClick = onConfirm) { Text(confirmLabel, color = MaterialTheme.colorScheme.error) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { DialogCancelButton(onDismiss) },
     )
 }

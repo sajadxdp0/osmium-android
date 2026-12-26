@@ -209,7 +209,7 @@ fun OsmiumApp(
                             ),
                         ) { Text("Clear data") }
                     },
-                    dismissButton = { TextButton(onClick = { clearConfirm = false }) { Text("Cancel") } },
+                    dismissButton = { DialogCancelButton { clearConfirm = false } },
                 )
             }
         }

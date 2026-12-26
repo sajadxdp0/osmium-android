@@ -231,9 +231,9 @@ internal fun TabsPanel(state: OsmiumUiState, dispatch: (String, String?) -> Unit
                     clearFilters()
                     focusAfterClose = 0
                     dispatch("close_all_tabs", null)
-                }) { Text("Close all") }
+                }) { Text("Close all", color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton(onClick = { confirmCloseAll = false }) { Text("Cancel") } },
+            dismissButton = { DialogCancelButton { confirmCloseAll = false } },
         )
     }
 }
@@ -474,6 +474,6 @@ private fun OrganizeTabDialog(
                 Text("Create group")
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { DialogCancelButton(onDismiss) },
     )
 }

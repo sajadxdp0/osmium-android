@@ -32,7 +32,6 @@ import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.TopAppBar
@@ -386,7 +385,7 @@ private fun ClearOptions(dispatch: (String, String?) -> Unit) {
                     ),
                 ) { Text("Clear history") }
             },
-            dismissButton = { TextButton(onClick = { confirmHistory = false }) { Text("Cancel") } },
+            dismissButton = { DialogCancelButton { confirmHistory = false } },
         )
     }
 }

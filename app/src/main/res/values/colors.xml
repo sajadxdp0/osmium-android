@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- The mark is independent of the browser's interaction and error colors. -->
+    <!-- Canonical launcher red and its dark-surface counterpart. -->
     <color name="osmium_brand">#C83D4F</color>
     <color name="osmium_brand_dark">#F56670</color>
     <color name="osmium_on_brand">#FFFFFF</color>
 
-    <!-- Shared by the native launch window and Compose, including manual overrides. -->
-    <color name="osmium_primary_light">#235C8B</color>
-    <color name="osmium_primary_dark">#96C2E8</color>
+    <!-- Contrast-adjusted Osmium red for controls and small text on raised surfaces. -->
+    <color name="osmium_primary_light">#B92D40</color>
+    <color name="osmium_primary_dark">#FF8690</color>
     <color name="osmium_surface_light">#F4F5F7</color>
     <color name="osmium_surface_dark">#141619</color>
 </resources>

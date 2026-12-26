@@ -35,6 +35,7 @@ import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -240,6 +241,11 @@ internal fun PanelHeader(
         }
         trailing()
     }
+}
+
+@Composable
+internal fun DialogCancelButton(onDismiss: () -> Unit) {
+    TextButton(onClick = onDismiss) { Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant) }
 }
 
 @Composable

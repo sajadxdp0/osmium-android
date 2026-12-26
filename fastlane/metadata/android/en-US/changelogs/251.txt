@@ -1,0 +1,1 @@
+Osmium’s red logo now sets the accent color for tabs, navigation, buttons and text selection. Light and dark backgrounds stay neutral. Confirmation dialogs use a separate warning color and a neutral Cancel button.
