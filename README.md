@@ -25,28 +25,31 @@
 ## Screenshots and walkthrough
 
 <p align="center">
-  <img src="screenshots/walkthrough.gif" alt="14-second walkthrough: switch tabs, open Verification help, then return to the start page" width="240">
-  <img src="screenshots/tabs.png" alt="Tab switcher with a Development group and a search field" width="240">
-  <img src="screenshots/page-tools-dark.png" alt="Page tools in dark mode, including Reader, Find on page, and Verification help" width="240">
+  Osmium 0.10.3 · Android 16 · <a href="screenshots/walkthrough.gif">Watch&nbsp;GIF&nbsp;(15&nbsp;s)</a>
 </p>
 
 <p align="center">
-  Osmium 0.9.0 on a Samsung Galaxy A15 · <a href="screenshots/walkthrough.gif">Open the walkthrough GIF</a>
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="screenshots/tabs.png">
+    <img src="screenshots/walkthrough.gif" alt="Filter tabs by the Dev group, open the Git website, bookmark it, and find it in Library" width="240">
+  </picture>
+  <img src="screenshots/home.png" alt="Light start page with saved sites, recent visits, and the address bar at the bottom" width="240">
+  <img src="screenshots/settings-dark.png" alt="Dark theme selected in Settings, with page text size, accessibility, and search engine controls" width="240">
 </p>
 
 <details>
-<summary>More screenshots: browsing, bookmarks, verification, and appearance</summary>
+<summary>More screenshots: tabs, browsing, page tools, and Library</summary>
 
 <p align="center">
-  <img src="screenshots/home.png" alt="Start page with saved sites and recent visits" width="240">
+  <img src="screenshots/tabs.png" alt="Four open tabs with a Dev group filter and a split New tab button" width="240">
   <img src="screenshots/browsing.png" alt="Rust website with the address bar and navigation at the bottom" width="240">
-  <img src="screenshots/verification-help.png" alt="Verification help showing connection status, guidance for repeated checks, and the option to copy browser details" width="240">
+  <img src="screenshots/page-tools-dark.png" alt="Page tools in dark mode with Find on page, Open in reader, and Desktop site" width="240">
 </p>
 
 <p align="center">
-  <img src="screenshots/bookmarks.png" alt="Searchable bookmarks in the library alongside History and Media" width="240">
-  <img src="screenshots/home-dark.png" alt="Start page in dark mode" width="240">
-  <img src="screenshots/settings-dark.png" alt="Dark theme, page text size, accessibility, and search engine settings" width="240">
+  <img src="screenshots/bookmarks.png" alt="Searchable bookmarks in Library alongside History and Media" width="240">
+  <img src="screenshots/verification-help.png" alt="Verification help showing the connection status and how to handle repeated checks" width="240">
+  <img src="screenshots/home-dark.png" alt="Dark start page with saved sites and recent visits" width="240">
 </p>
 
 </details>
